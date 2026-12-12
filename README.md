@@ -2,7 +2,7 @@
 
 SPT Rage "mod" Consisting of some helpful tools that could potentially aid in some mod creation, cheat features, general features, features to aid players, and non-cheat visual QOL features.
 
-> **Single-player only.** Bliss runs only on SPT. It refuses to load without SPT, and it switches itself off if Fika (co-op) is installed. It is built for SPT's game version and cannot run on live Escape from Tarkov. The code is also explicitly made for zero anticheat SPT. Attempting to refurbish, use in the live game, will result in an instant ban.
+> **Single-player only.** Bliss runs only on SPT. It refuses to load without SPT. It is built for SPT's game version and cannot run on live Escape from Tarkov. The code is also explicitly made for zero anticheat SPT. Attempting to refurbish, use in the live game, will result in an instant ban.
 
 ## Requirements
 
@@ -61,7 +61,7 @@ Settings are saved as profiles in `BepInEx/config/Bliss/profiles/`. You can crea
 
 ## Troubleshooting
 
-- **Bliss doesn't open:** check `BepInEx/LogOutput.log` for lines starting with `Bliss`. It explains why Bliss stayed off (SPT missing, Fika installed).
+- **Bliss doesn't open:** check `BepInEx/LogOutput.log` for lines starting with `Bliss`. It explains why Bliss stayed off (SPT missing).
 - **A section says "unavailable":** something the feature uses wasn't found in your game version. The log has the details.
 - **Performance:** turn on **Diagnostics log** under Configuration to log what Bliss costs per frame.
 
