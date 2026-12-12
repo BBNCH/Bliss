@@ -19,7 +19,7 @@ namespace Bliss.Features.Hud
     {
         public sealed class Config
         {
-            public bool Enabled;
+            public bool Enabled = true;
             public KeyCode Key = KeyCode.None;
             public float Size = 12f;
             public bool Counts = true;
