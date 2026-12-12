@@ -1,0 +1,72 @@
+# Bliss
+
+SPT Rage "mod" Consisting of some helpful tools that could potentially aid in some mod creation, cheat features, general features, features to aid players, and non-cheat visual QOL features.
+
+> **Single-player only.** Bliss runs only on SPT. It refuses to load without SPT, and it switches itself off if Fika (co-op) is installed. It is built for SPT's game version and cannot run on live Escape from Tarkov. The code is also explicitly made for zero anticheat SPT. Attempting to refurbish, use in the live game, will result in an instant ban.
+
+## Requirements
+
+- SPT 4.1.6 (EFT 0.16.9)
+- BepInEx 5, which comes with SPT
+
+## Install
+
+1. Download the latest release zip.
+2. Extract it into your SPT folder, so you end up with `BepInEx/plugins/Bliss/Bliss.dll` and `BepInEx/plugins/Bliss/bliss.bundle`.
+3. Start SPT and press **Insert** to open the menu.
+
+To uninstall, delete the `BepInEx/plugins/Bliss` folder.
+
+## Features (Mentions a majority of the features, there are much more.)
+
+| Section | What's in it |
+|---|---|
+| **Aim** | Aimbot and silent aim with FOV, smoothing, body aim, visibility checks, target lock, lead and bullet drop, no recoil |
+| **Rage** | Silent aim, auto shoot, lethal shot, min damage override, anti-aim |
+| **Visuals** | Player ESP (names, health, weapons, boxes, skeletons), chams, bullet tracers |
+| **World** | Time and weather control, sky, cloud, light and fog colors, sky glow, lightning storms, winter, particles (fireflies, dust, ash, snow), screen filter, fullbright, exfil markers |
+| **Camera** | Third person, free camera, zoom, thermal and night vision, aspect ratio |
+| **Combat** | Hit markers, hit sound, damage numbers, kill feed |
+| **General** | Custom crosshair, FOV override, no sway, no head bob |
+| **HUD** | Radar, ammo info, active feature list, watermark |
+| **Loot** | Loot ESP with prices, quest items, faster looting, inventory tools |
+| **Movement** | Speed hack, high jump, infinite stamina, no weight, no inertia, no fall damage, silent steps, run and gun, bunnyhop, extended lean |
+| **Player** | God mode, perfect physical state, no aim punch, infinite item uses, gear repair |
+| **Weapon** | No spread, no malfunctions, fast aim, infinite ammo, instant hit |
+| **Grenade** | Throw trajectory and blast radius preview |
+| **Quests** | Quest zones and items |
+| **Fun** | Spawn items, request an airdrop |
+
+Everything can be bound to a key, and the menu has a search box.
+
+## Profiles
+
+Settings are saved as profiles in `BepInEx/config/Bliss/profiles/`. You can create, rename and switch profiles from the **Configuration** section, give each one a switch key, and choose which sections stay the same when you switch. A profile only needs the sections it changes: anything it leaves out goes back to its default.
+
+**Panic key:** set one under Configuration to hide every visual and combat feature at once.
+
+## Building from source
+
+1. Copy the game, Unity, BepInEx and SPT assemblies into a `libs/` folder at the repo root. They come from your SPT install: `EscapeFromTarkov_Data/Managed`, `BepInEx/core` and `BepInEx/plugins/spt`. They are not included here.
+2. Build the plugin:
+   ```
+   dotnet build src/Bliss.Plugin -c Release
+   ```
+   To have the build copy Bliss into your game, pass `-p:SptDir=C:\Path\To\SPT`, or set the `SPT_DIR` environment variable.
+3. The shaders, fonts and images live in `bliss.bundle`, built with **Unity 2022.3.43f1** from `unity/BlissAssets`:
+   ```
+   Unity.exe -batchmode -quit -nographics -projectPath unity/BlissAssets -executeMethod BuildBliss.Build
+   ```
+   The bundle is written to `unity/build/bliss.bundle` and copied with the plugin on deploy.
+
+## Troubleshooting
+
+- **Bliss doesn't open:** check `BepInEx/LogOutput.log` for lines starting with `Bliss`. It explains why Bliss stayed off (SPT missing, Fika installed).
+- **A section says "unavailable":** something the feature uses wasn't found in your game version. The log has the details.
+- **Performance:** turn on **Diagnostics log** under Configuration to log what Bliss costs per frame.
+
+## License
+
+MIT, see [LICENSE](LICENSE). Bundled fonts keep their own licences, see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+
+Bliss is not affiliated with Battlestate Games or the SPT team.
