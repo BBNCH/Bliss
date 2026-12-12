@@ -1,0 +1,55 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <AssemblyName>Bliss</AssemblyName>
+    <RootNamespace>Bliss</RootNamespace>
+    <Version>1.0.0</Version>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <Libs>$(MSBuildThisFileDirectory)..\..\libs\</Libs>
+    <!-- Set SptDir to your SPT folder to deploy after a build -->
+    <SptDir Condition="'$(SptDir)' == ''">$(SPT_DIR)</SptDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="$(Libs)Assembly-CSharp.dll" Private="false" />
+    <Reference Include="$(Libs)Comfort.dll" Private="false" />
+    <Reference Include="$(Libs)Comfort.Unity.dll" Private="false" />
+    <Reference Include="$(Libs)Sirenix.Serialization.dll" Private="false" />
+    <Reference Include="$(Libs)ItemComponent.Types.dll" Private="false" />
+    <Reference Include="$(Libs)AnimationSystem.Types.dll" Private="false" />
+    <Reference Include="$(Libs)DissonanceVoip.dll" Private="false" />
+    <Reference Include="$(Libs)BepInEx.dll" Private="false" />
+    <Reference Include="$(Libs)0Harmony.dll" Private="false" />
+    <Reference Include="$(Libs)Newtonsoft.Json.dll" Private="false" />
+    <Reference Include="$(Libs)DOTween.dll" Private="false" />
+    <Reference Include="$(Libs)Unity.TextMeshPro.dll" Private="false" />
+    <Reference Include="$(Libs)UnityEngine.dll" Private="false" />
+    <Reference Include="$(Libs)UnityEngine.CoreModule.dll" Private="false" />
+    <Reference Include="$(Libs)UnityEngine.PhysicsModule.dll" Private="false" />
+    <Reference Include="$(Libs)UnityEngine.ParticleSystemModule.dll" Private="false" />
+    <Reference Include="$(Libs)UnityEngine.AudioModule.dll" Private="false" />
+    <Reference Include="$(Libs)UnityEngine.AssetBundleModule.dll" Private="false" />
+    <Reference Include="$(Libs)UnityEngine.InputLegacyModule.dll" Private="false" />
+    <Reference Include="$(Libs)UnityEngine.TextRenderingModule.dll" Private="false" />
+    <Reference Include="$(Libs)UnityEngine.TextCoreFontEngineModule.dll" Private="false" />
+    <Reference Include="$(Libs)UnityEngine.UI.dll" Private="false" />
+    <Reference Include="$(Libs)UnityEngine.UIModule.dll" Private="false" />
+    <Reference Include="$(Libs)UnityEngine.IMGUIModule.dll" Private="false" />
+  </ItemGroup>
+
+  <Target Name="Deploy" AfterTargets="Build" Condition="'$(SkipDeploy)' != 'true' And '$(SptDir)' != ''">
+    <PropertyGroup>
+      <DeployDir>$(SptDir)\BepInEx\plugins\Bliss\</DeployDir>
+    </PropertyGroup>
+    <MakeDir Directories="$(DeployDir)" />
+    <Copy SourceFiles="$(TargetPath);$(TargetDir)$(TargetName).pdb" DestinationFolder="$(DeployDir)" />
+    <Copy SourceFiles="$(MSBuildThisFileDirectory)..\..\unity\build\bliss.bundle"
+          DestinationFolder="$(DeployDir)"
+          Condition="Exists('$(MSBuildThisFileDirectory)..\..\unity\build\bliss.bundle')" />
+    <Message Importance="high" Text="Deployed to $(DeployDir)" />
+  </Target>
+
+</Project>

@@ -1,0 +1,18 @@
+# Build output
+bin/
+obj/
+*.user
+.vs/
+
+# Game Unity and BepInEx assemblies copied from your SPT install
+libs/
+
+# Unity generated folders
+unity/BlissAssets/Library/
+unity/BlissAssets/Temp/
+unity/BlissAssets/Logs/
+unity/BlissAssets/UserSettings/
+unity/BlissAssets/obj/
+unity/BlissAssets/*.csproj
+unity/BlissAssets/*.sln
+unity/build/
