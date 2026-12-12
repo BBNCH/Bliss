@@ -9,13 +9,11 @@ namespace Bliss.Core
     [BepInPlugin(Guid, "Bliss", "0.7.0")]
     [BepInDependency(SptCore, BepInDependency.DependencyFlags.HardDependency)]
     [BepInDependency(SptSinglePlayer, BepInDependency.DependencyFlags.HardDependency)]
-    [BepInDependency(FikaCore, BepInDependency.DependencyFlags.SoftDependency)]
     public sealed class Plugin : BaseUnityPlugin
     {
         public const string Guid = "com.bliss.plugin";
         private const string SptCore = "com.SPT.core";
         private const string SptSinglePlayer = "com.SPT.singleplayer";
-        private const string FikaCore = "com.fika.core";
 
         private static readonly string[] SptAssemblies = { "spt-core", "spt-singleplayer", "spt-reflection" };
 
@@ -38,14 +36,6 @@ namespace Bliss.Core
             {
                 Log.Error($"Bliss is for SPT (single-player Tarkov) only and SPT isn't loaded (missing {string.Join(", ", missing)}). Bliss stays off.");
                 enabled = false;
-                return;
-            }
-
-            var fika = FindFika();
-            if (fika != null)
-            {
-                Log.Error($"Fika is installed ({fika}). Bliss is for single-player SPT only and stays off. Remove Fika to use Bliss.");
-                _blocked = "Bliss is off: Fika is installed.\n\nBliss is for single-player SPT only and doesn't run alongside co-op.\nRemove Fika to use Bliss.";
                 return;
             }
 
@@ -72,26 +62,6 @@ namespace Bliss.Core
                 return $"{v.FileMajorPart}.{v.FileMinorPart}.{v.FileBuildPart}.{v.FilePrivatePart}";
             }
             catch { return "?"; }
-        }
-
-        private static string FindFika()
-        {
-            if (BepInEx.Bootstrap.Chainloader.PluginInfos.ContainsKey(FikaCore)) return FikaCore;
-            try
-            {
-                foreach (var f in Directory.GetFiles(BepInEx.Paths.PluginPath, "*.dll", SearchOption.AllDirectories))
-                    if (Path.GetFileName(f).StartsWith("Fika", StringComparison.OrdinalIgnoreCase)) return Path.GetFileName(f);
-            }
-            catch (Exception ex) { Log.Warn($"Fika check: couldn't search the plugins folder ({ex.Message})"); }
-            try
-            {
-                var mods = Path.Combine(BepInEx.Paths.GameRootPath, "SPT_Runtime", "user", "mods");
-                if (Directory.Exists(mods))
-                    foreach (var d in Directory.GetDirectories(mods))
-                        if (Path.GetFileName(d).StartsWith("fika", StringComparison.OrdinalIgnoreCase)) return "server mod " + Path.GetFileName(d);
-            }
-            catch (Exception ex) { Log.Warn($"Fika check: couldn't search the server mods folder ({ex.Message})"); }
-            return null;
         }
 
         private void OnGUI()
