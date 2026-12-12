@@ -163,6 +163,8 @@ namespace Bliss.Features.Loot
                     transpiler: new HarmonyMethod(typeof(LootingFeature), nameof(NoiseTranspiler)));
                 var sound = AccessTools.Method(typeof(EFT.Interactive.LootableContainer), "PlaySound",
                     new[] { typeof(EFT.Interactive.EDoorState), typeof(float) });
+                if (sound != null && sound.DeclaringType != null && sound.DeclaringType != sound.ReflectedType)
+                    sound = AccessTools.DeclaredMethod(sound.DeclaringType, "PlaySound", new[] { typeof(EFT.Interactive.EDoorState), typeof(float) }) ?? sound;
                 if (sound != null) Plugin.Harmony.Patch(sound, prefix: new HarmonyMethod(typeof(LootingFeature), nameof(ContainerSoundPrefix)));
                 else Log.Warn("Looting: LootableContainer.PlaySound not found (container sounds stay)");
             }

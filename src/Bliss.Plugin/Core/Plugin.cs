@@ -66,7 +66,11 @@ namespace Bliss.Core
 
         private static string GameVersion()
         {
-            try { return System.Diagnostics.FileVersionInfo.GetVersionInfo(BepInEx.Paths.ExecutablePath).FileVersion; }
+            try
+            {
+                var v = System.Diagnostics.FileVersionInfo.GetVersionInfo(BepInEx.Paths.ExecutablePath);
+                return $"{v.FileMajorPart}.{v.FileMinorPart}.{v.FileBuildPart}.{v.FilePrivatePart}";
+            }
             catch { return "?"; }
         }
 

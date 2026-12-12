@@ -130,7 +130,7 @@ namespace Bliss.Features.World
         {
             LightOff();
             AmbientOff();
-            _doors.Clear(); _switches.Clear(); _opened.Clear();
+            _doors.Clear(); _switches.Clear(); _opened.Clear(); _brokenSwitches.Clear();
             _objectsFound = false; _nextObjects = 0f;
             _switchUntil = 0f;
             Drop();
@@ -213,6 +213,7 @@ namespace Bliss.Features.World
 
         private readonly List<Door> _doors = new List<Door>(256);
         private readonly List<Switch> _switches = new List<Switch>(32);
+        private readonly HashSet<Switch> _brokenSwitches = new HashSet<Switch>();
         private readonly Dictionary<WorldInteractiveObject, float> _opened = new Dictionary<WorldInteractiveObject, float>();
         private bool _objectsFound;
         private float _nextObjects, _nextDoors, _switchUntil, _nextSwitch;
@@ -316,8 +317,17 @@ namespace Bliss.Features.World
                 {
                     if (s == null || !s.gameObject.activeInHierarchy) continue;
                     if (s.DoorState != EDoorState.Shut) continue;
-                    s.Interact(new InteractionResult(EInteractionType.Open));
-                    turned++;
+                    if (_brokenSwitches.Contains(s)) continue;
+                    try
+                    {
+                        s.Interact(new InteractionResult(EInteractionType.Open));
+                        turned++;
+                    }
+                    catch (Exception ex)
+                    {
+                        _brokenSwitches.Add(s);
+                        Log.Info($"World tools: switch '{s.name}' can't be turned on ({ex.GetType().Name} in the game); skipped");
+                    }
                 }
                 _switched += turned;
                 if (turned > 0) Log.Info($"World tools: turned on {turned} switches");
