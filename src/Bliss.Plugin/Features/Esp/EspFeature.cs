@@ -23,7 +23,7 @@ namespace Bliss.Features.Esp
 
         public sealed class Config
         {
-            public bool Enabled = true;
+            public bool Enabled;
             public KeyCode ToggleKey = KeyCode.None;
             public Style Preset = Style.Modern;
             public int Kinds = (int)(Show.Pmc | Show.Scav | Show.Boss | Show.Raider | Show.Cultist | Show.Players);

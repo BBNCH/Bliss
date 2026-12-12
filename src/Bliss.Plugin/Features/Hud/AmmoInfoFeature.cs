@@ -15,7 +15,7 @@ namespace Bliss.Features.Hud
     {
         public sealed class Config
         {
-            public bool Enabled = true;
+            public bool Enabled;
             public KeyCode Key = KeyCode.None;
             public bool PixelFont = true;
             public float Size = 10f;

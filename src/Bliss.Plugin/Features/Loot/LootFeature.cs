@@ -19,7 +19,7 @@ namespace Bliss.Features.Loot
 
         public sealed class Config
         {
-            public bool Enabled = true;
+            public bool Enabled;
             public KeyCode Key = KeyCode.None;
             public bool Loose = true;
             public bool Corpses = true;

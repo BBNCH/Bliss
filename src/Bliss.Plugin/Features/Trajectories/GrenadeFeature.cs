@@ -17,7 +17,7 @@ namespace Bliss.Features.Trajectories
     {
         public sealed class Config
         {
-            public bool Enabled = true;
+            public bool Enabled;
             public KeyCode Key = KeyCode.None;
             public bool ThrowLine = true;
             public Color ThrowLineColor = Hex.Parse("#B9F27A");

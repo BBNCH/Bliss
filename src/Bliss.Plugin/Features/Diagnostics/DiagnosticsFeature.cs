@@ -10,7 +10,7 @@ namespace Bliss.Features.Diagnostics
     {
         public sealed class Config
         {
-            public bool Enabled = true;
+            public bool Enabled;
             public float LogIntervalSeconds = 30f;
         }
 

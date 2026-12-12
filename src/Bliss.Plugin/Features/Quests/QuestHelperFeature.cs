@@ -19,12 +19,12 @@ namespace Bliss.Features.Quests
     {
         public sealed class Config
         {
-            public bool Zones = true;
+            public bool Zones;
             public KeyCode ZonesKey = KeyCode.None;
             public float ZoneDistance = 1000f;
-            public bool Items = true;
+            public bool Items;
             public float ItemDistance = 200f;
-            public bool Panel = true;
+            public bool Panel;
             public KeyCode PanelKey = KeyCode.None;
             public bool OnlyThisMap = true;
             public float PanelTop = 30f;

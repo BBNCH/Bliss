@@ -18,17 +18,17 @@ namespace Bliss.Features.Combat
     {
         public sealed class Config
         {
-            public bool HitMarkers = true;
+            public bool HitMarkers;
             public float MarkerSize = 8f;
             public float MarkerGap = 5f;
             public float MarkerThickness = 2f;
             public float MarkerTime = 0.35f;
             public bool HitSound;
             public float HitVolume = 50f;
-            public bool DamageNumbers = true;
+            public bool DamageNumbers;
             public float NumberSize = 14f;
             public float NumberTime = 1f;
-            public bool KillFeed = true;
+            public bool KillFeed;
             public bool OnlyMine;
             public float FeedLines = 6f;
             public float FeedTime = 8f;

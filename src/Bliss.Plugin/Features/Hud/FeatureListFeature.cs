@@ -44,7 +44,7 @@ namespace Bliss.Features.Hud
 
         public sealed class Config
         {
-            public bool Enabled = true;
+            public bool Enabled;
             public KeyCode Key = KeyCode.None;
             public Detail Detail = Detail.Short;
             public float Size = 12f;
