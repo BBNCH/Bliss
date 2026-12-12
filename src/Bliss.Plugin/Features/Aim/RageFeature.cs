@@ -47,9 +47,6 @@ namespace Bliss.Features.Aim
             public float JitterSpeed = 16f;
             public PitchMode Pitch = PitchMode.Down;
             public bool FaceOnShot = true;
-
-            public bool SuperNoInertia;
-            public KeyCode SuperNoInertiaKey = KeyCode.None;
         }
 
         private static readonly Config _cfg = new Config();
@@ -69,19 +66,6 @@ namespace Bliss.Features.Aim
 
             Patch(AccessTools.Method(typeof(Player), "VisualPass"), nameof(PosePrefix), nameof(PosePostfix));
             CameraOverride.FrameEnded += OnFrameEnded;
-            Patch(AccessTools.Method(typeof(JumpPlayerState), "ProcessJumpMovement"), nameof(AirPrefix));
-            Patch(AccessTools.Method(typeof(JumpPlayerState), "Enter"), postfix: nameof(JumpEnterPostfix));
-            try
-            {
-                _stateContext = AccessTools.FieldRefAccess<MovementState, MovementContext>("MovementContext");
-                _moveDir = AccessTools.FieldRefAccess<JumpPlayerState, Vector2>("_moveDirection");
-                _airDir = AccessTools.FieldRefAccess<JumpPlayerState, Vector3>("_initialNormalizedDirection");
-                _curMag = AccessTools.FieldRefAccess<JumpPlayerState, float>("_currentMagnitude");
-                _initMag = AccessTools.FieldRefAccess<JumpPlayerState, float>("_initialMagnitude");
-                _sameDir = AccessTools.Field(typeof(EFTHardSettings), "AIR_CONTROL_SAME_DIR");
-                _minSpeed = AccessTools.Field(typeof(EFTHardSettings), "AIR_MIN_SPEED");
-            }
-            catch (Exception ex) { Log.ErrorOnce("rage.fields", ex); }
         }
 
         private static void Patch(MethodBase m, string prefix = null, string postfix = null)
@@ -596,53 +580,6 @@ namespace Bliss.Features.Aim
             }
         }
 
-        // Super no inertia
-
-        private static AccessTools.FieldRef<MovementState, MovementContext> _stateContext;
-        private static AccessTools.FieldRef<JumpPlayerState, Vector2> _moveDir;
-        private static AccessTools.FieldRef<JumpPlayerState, Vector3> _airDir;
-        private static AccessTools.FieldRef<JumpPlayerState, float> _curMag, _initMag;
-        private static FieldInfo _sameDir, _minSpeed;
-        private static bool _airOn;
-        private static float _airSpeed;
-
-        private static bool MyJump(JumpPlayerState st) =>
-            _stateContext != null && ReferenceEquals(GameState.Local?.MovementContext, _stateContext(st));
-
-        private static float Hard(FieldInfo f, float fallback)
-        {
-            try { return f != null && EFTHardSettings.Instance != null ? (float)f.GetValue(EFTHardSettings.Instance) : fallback; }
-            catch { return fallback; }
-        }
-
-        private static void JumpEnterPostfix(JumpPlayerState __instance)
-        {
-            if (!_airOn || _initMag == null) return;
-            try { if (MyJump(__instance)) _airSpeed = Mathf.Max(_initMag(__instance), Hard(_minSpeed, 0.5f)); }
-            catch (Exception ex) { Log.ErrorOnce("rage.air.enter", ex); }
-        }
-
-        private static void AirPrefix(JumpPlayerState __instance)
-        {
-            if (!_airOn || _moveDir == null || _airSpeed <= 0f) return;
-            try
-            {
-                if (!MyJump(__instance)) return;
-                var mc = _stateContext(__instance);
-                float same = Mathf.Max(0.01f, Hard(_sameDir, 1f));
-                _initMag(__instance) = _airSpeed;
-                Vector2 keys = _moveDir(__instance);
-                if (keys.sqrMagnitude < 0.01f) return;
-                Vector3 dir = mc.TransformRotation * new Vector3(keys.x, 0f, keys.y);
-                dir.y = 0f;
-                if (dir.sqrMagnitude < 1e-4f) return;
-                _airDir(__instance) = dir.normalized;
-                _curMag(__instance) = _airSpeed;
-                _initMag(__instance) = _airSpeed / same;
-            }
-            catch (Exception ex) { Log.ErrorOnce("rage.air", ex); }
-        }
-
         // Frame
 
         public override void Update()
@@ -652,13 +589,7 @@ namespace Bliss.Features.Aim
                 _cfg.AntiAim = !_cfg.AntiAim; MenuSystem.MarkDirty();
                 MenuSystem.Toast(_cfg.AntiAim ? "Anti-aim on" : "Anti-aim off");
             }
-            if (Hotkey.Down(_cfg.SuperNoInertiaKey))
-            {
-                _cfg.SuperNoInertia = !_cfg.SuperNoInertia; MenuSystem.MarkDirty();
-                MenuSystem.Toast(_cfg.SuperNoInertia ? "Super no inertia on" : "Super no inertia off");
-            }
             _antiAimOn = _cfg.AntiAim && Allowed && (_cfg.Yaw != YawMode.Off || _cfg.Pitch != PitchMode.Off) && !Interacting(GameState.Local);
-            _airOn = _cfg.SuperNoInertia && Allowed;
             AimFeature.SilentFilter = (LethalOnlyOn || MinDamageOn) && Allowed ? Killable : (Func<PlayerState, bool>)null;
             AimFeature.Multipoint = _cfg.Multipoint && Allowed;
             if (!GameState.InRaid) { _lethal.Clear(); _armor.Clear(); _loggedPins = false; _pelvis = _ribcage = null; _bonesOf = null; _saved.Clear(); _savedSet.Clear(); _skel.Clear(); _still.Clear(); _haveGunRel = false; }
@@ -690,7 +621,6 @@ namespace Bliss.Features.Aim
             if (_cfg.Multipoint && AimFeature.SilentAimOn) into.Add("multipoint");
             if (_cfg.BodyAimLethal) into.Add("lethal body aim");
             if (_antiAimOn) into.Add("anti-aim");
-            if (_cfg.SuperNoInertia) into.Add("super no inertia");
         }
 
         // Menu
@@ -750,10 +680,6 @@ namespace Bliss.Features.Aim
                 ui.Tip("How often jitter (yaw or pitch) switches sides");
                 using (ui.Disabled(_cfg.Yaw != YawMode.Jitter && _cfg.Pitch != PitchMode.Jitter)) ui.Slider("Jitter speed", ref _cfg.JitterSpeed, 1f, 60f, 0, "/s");
             }
-
-            ui.Separator();
-            ui.Tip("In a jump, the way you press is the way you go at once,\nat the jump's speed (bhop control)");
-            ui.Toggle("Super no inertia", ref _cfg.SuperNoInertia, ref _cfg.SuperNoInertiaKey);
         }
     }
 }

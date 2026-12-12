@@ -23,6 +23,7 @@ namespace Bliss.Features.Movement
             public bool AlwaysSprint;
             public bool Bunnyhop;
             public KeyCode BunnyhopKey = KeyCode.Space;
+            public bool AirControl = true;
             public bool AirStuck;
             public KeyCode AirStuckKey = KeyCode.None;
             public StuckMode AirStuckMode = StuckMode.Hold;
@@ -44,6 +45,12 @@ namespace Bliss.Features.Movement
         private static AccessTools.FieldRef<MovementState, MovementContext> _stateContext;
         private static AccessTools.FieldRef<JumpPlayerState, float> _liftDelay, _timeDescending;
         private static FieldInfo _jumpState;
+        private static AccessTools.FieldRef<JumpPlayerState, Vector2> _moveDir;
+        private static AccessTools.FieldRef<JumpPlayerState, Vector3> _airDir;
+        private static AccessTools.FieldRef<JumpPlayerState, float> _curMag, _initMag;
+        private static FieldInfo _sameDir, _minSpeed;
+        private static bool _airOn;
+        private static float _airSpeed;
 
         public override void Init()
         {
@@ -52,6 +59,7 @@ namespace Bliss.Features.Movement
             Patch(AccessTools.Method(typeof(MovementContext), "ApplyMotion"), nameof(MotionPrefix));
             Patch(AccessTools.Method(typeof(JumpPlayerState), "ManualAnimatorMoveUpdate"), nameof(JumpUpdatePrefix));
             Patch(AccessTools.Method(typeof(JumpPlayerState), "Enter"), postfix: nameof(JumpEnterPostfix));
+            Patch(AccessTools.Method(typeof(JumpPlayerState), "ProcessJumpMovement"), nameof(AirPrefix));
             Patch(AccessTools.Method(typeof(Player), "VisualPass"), nameof(VisualPassPrefix), nameof(VisualPassPostfix));
             Patch(AccessTools.Method(typeof(Player.BaseGrenadeHandsController), "CheckHandsToBodyObstacles"), nameof(HandsObstaclePrefix));
             Patch(AccessTools.Method(typeof(Player.BaseGrenadeHandsController), "FindThrowPosition"), postfix: nameof(ThrowPositionPostfix));
@@ -62,6 +70,12 @@ namespace Bliss.Features.Movement
                 _liftDelay = AccessTools.FieldRefAccess<JumpPlayerState, float>("_liftDelay");
                 _timeDescending = AccessTools.FieldRefAccess<JumpPlayerState, float>("_timeDescending");
                 _jumpState = AccessTools.Field(typeof(JumpPlayerState), "_jumpState");
+                _moveDir = AccessTools.FieldRefAccess<JumpPlayerState, Vector2>("_moveDirection");
+                _airDir = AccessTools.FieldRefAccess<JumpPlayerState, Vector3>("_initialNormalizedDirection");
+                _curMag = AccessTools.FieldRefAccess<JumpPlayerState, float>("_currentMagnitude");
+                _initMag = AccessTools.FieldRefAccess<JumpPlayerState, float>("_initialMagnitude");
+                _sameDir = AccessTools.Field(typeof(EFTHardSettings), "AIR_CONTROL_SAME_DIR");
+                _minSpeed = AccessTools.Field(typeof(EFTHardSettings), "AIR_MIN_SPEED");
             }
             catch (Exception ex) { Log.ErrorOnce("movement2.fields", ex); }
             Overlay.BeforeDraw += PlaceCamera;
@@ -133,15 +147,44 @@ namespace Bliss.Features.Movement
 
         private static void JumpEnterPostfix(JumpPlayerState __instance)
         {
-            if (!_bhopHeld || _stateContext == null) return;
+            if (_stateContext == null) return;
             try
             {
                 var mc = _stateContext(__instance);
                 if (!MyContext(mc)) return;
+                if (_airOn && _initMag != null) _airSpeed = Mathf.Max(_initMag(__instance), Hard(_minSpeed, 0.5f));
+                if (!_bhopHeld) return;
                 if (_liftDelay != null) _liftDelay(__instance) = 0f;
                 mc.RemoveStateSpeedLimit(Player.ESpeedLimit.Fall);
             }
             catch (Exception ex) { Log.ErrorOnce("movement2.bhop.enter", ex); }
+        }
+
+        private static float Hard(FieldInfo f, float fallback)
+        {
+            try { return f != null && EFTHardSettings.Instance != null ? (float)f.GetValue(EFTHardSettings.Instance) : fallback; }
+            catch { return fallback; }
+        }
+
+        private static void AirPrefix(JumpPlayerState __instance)
+        {
+            if (!_airOn || _moveDir == null || _stateContext == null || _airSpeed <= 0f) return;
+            try
+            {
+                var mc = _stateContext(__instance);
+                if (!MyContext(mc)) return;
+                float same = Mathf.Max(0.01f, Hard(_sameDir, 1f));
+                _initMag(__instance) = _airSpeed;
+                Vector2 keys = _moveDir(__instance);
+                if (keys.sqrMagnitude < 0.01f) return;
+                Vector3 dir = mc.TransformRotation * new Vector3(keys.x, 0f, keys.y);
+                dir.y = 0f;
+                if (dir.sqrMagnitude < 1e-4f) return;
+                _airDir(__instance) = dir.normalized;
+                _curMag(__instance) = _airSpeed;
+                _initMag(__instance) = _airSpeed / same;
+            }
+            catch (Exception ex) { Log.ErrorOnce("movement2.air", ex); }
         }
 
         // Extended lean
@@ -304,6 +347,7 @@ namespace Bliss.Features.Movement
 
             _bhopHeld = _cfg.Bunnyhop && _cfg.BunnyhopKey != KeyCode.None && Allowed && !MenuSystem.IsOpen &&
                         !Cameras.FreeCamFeature.Active && Hotkey.Held(_cfg.BunnyhopKey);
+            _airOn = _cfg.Bunnyhop && _cfg.AirControl && Allowed;
             if (!_cfg.ExtendedLean || !Allowed) _leanWorld = Vector3.zero;
 
             var me = Allowed ? GameState.Local : null;
@@ -340,6 +384,8 @@ namespace Bliss.Features.Movement
             ui.Toggle("Always sprint", ref _cfg.AlwaysSprint);
             ui.Tip("Hold the bind to keep hopping: each jump starts the moment\nyou touch down, with no landing delay and no slowdown");
             ui.Toggle("Bunnyhop", ref _cfg.Bunnyhop, ref _cfg.BunnyhopKey);
+            ui.Tip("In a jump, the way you press is the way you go at once,\nat the jump's speed (no inertia in the air)");
+            using (ui.Disabled(!_cfg.Bunnyhop)) ui.Toggle("Air control", ref _cfg.AirControl);
             ui.Tip("Hang in the air at your current height while the bind is\nheld (or toggled); you can still move sideways");
             ui.Toggle("Air stuck", ref _cfg.AirStuck, ref _cfg.AirStuckKey);
             using (ui.Disabled(!_cfg.AirStuck)) ui.Enum("Air stuck mode", ref _cfg.AirStuckMode);

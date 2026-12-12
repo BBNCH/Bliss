@@ -15,7 +15,7 @@ namespace Bliss.Features.Trajectories
         public TrailKind Kind;
         public bool Mine;
         public int Depth;
-        public readonly List<Vector3> Points = new List<Vector3>(32);
+        public readonly List<Vector3> Points = new List<Vector3>();
         public float Born;
         public float Ended = -1f;
         public Shot Shot;
@@ -42,12 +42,16 @@ namespace Bliss.Features.Trajectories
         public readonly List<Vector3> Predicted = new List<Vector3>(16);
 
         public int HeadSegment;
-        private readonly List<Vector3> _grown = new List<Vector3>(32);
+        private readonly List<Vector3> _grown = new List<Vector3>();
+
+        public bool Fake;
+        public float Speed, Length;
 
         public List<Vector3> Path
         {
             get
             {
+                if (Fake) return Grow();
                 if (Ended >= 0f || Predicted.Count < 2) return Points;
                 Vector3 head;
                 try { head = Shot != null ? Shot.CurrentPosition : Predicted[Predicted.Count - 1]; }
@@ -65,12 +69,34 @@ namespace Bliss.Features.Trajectories
             }
         }
 
-        public bool Ready => Ended >= 0f || Predicted.Count >= 2 || Time.time - Born > 0.3f;
+        public bool Ready => Fake || Ended >= 0f || Predicted.Count >= 2 || Time.time - Born > 0.3f;
+
+        private List<Vector3> Grow()
+        {
+            float reach = (Time.time - Born) * Speed;
+            if (reach >= Length || Predicted.Count < 2) return Predicted;
+            _grown.Clear();
+            _grown.Add(Predicted[0]);
+            for (int i = 1; i < Predicted.Count; i++)
+            {
+                float seg = (Predicted[i] - Predicted[i - 1]).magnitude;
+                if (reach <= seg)
+                {
+                    _grown.Add(Vector3.Lerp(Predicted[i - 1], Predicted[i], seg > 1e-4f ? reach / seg : 1f));
+                    break;
+                }
+                reach -= seg;
+                _grown.Add(Predicted[i]);
+            }
+            return _grown;
+        }
     }
 
     internal static class ShotTrails
     {
         public static bool WantMyBullets, WantAllBullets, WantFragments, WantOthersFragments;
+        public static int FragmentBounces;
+        public static float FragmentScatter = 0.35f;
 
         public static readonly List<Trail> Trails = new List<Trail>(256);
         private static readonly Dictionary<Shot, Trail> _live = new Dictionary<Shot, Trail>();
@@ -134,7 +160,11 @@ namespace Bliss.Features.Trajectories
                 bool mine = me != null && player == me.ProfileId;
                 if (weapon is EFT.InventoryLogic.ThrowWeap)
                 {
-                    if (WantFragments && (mine || WantOthersFragments)) Track(__result, TrailKind.Fragment, mine, 0);
+                    if (WantFragments && (mine || WantOthersFragments))
+                    {
+                        if (FragmentBounces > 0) TrackFake(__result, mine);
+                        else Track(__result, TrailKind.Fragment, mine, 0);
+                    }
                     return;
                 }
                 if (!WantMyBullets && !WantAllBullets) return;
@@ -182,11 +212,67 @@ namespace Bliss.Features.Trajectories
             return t;
         }
 
+        // Made up fragment ricochets
+
+        private const float FakeRange = 40f;
+        private const float BounceKeep = 0.7f;
+        private const float FakeSpeedMax = 150f;
+
+        private static void TrackFake(Shot shot, bool mine)
+        {
+            if (!EnsureMask()) return;
+            Vector3 pos = shot.StartPosition, v = shot.StartVelocity;
+            float speed = v.magnitude;
+            if (speed < 1f) return;
+            if (Trails.Count >= MaxTrails) DropOldest();
+
+            var t = new Trail { Kind = TrailKind.Fragment, Mine = mine, Born = Time.time, Fake = true };
+            t.Predicted.Add(pos);
+            Vector3 dir = v / speed;
+            float left = Mathf.Min(FakeRange, speed * Mathf.Clamp(shot.AmmoLifeTime, 0.05f, 2f)), length = 0f;
+            float scatter = Mathf.Clamp01(FragmentScatter);
+            for (int b = 0; b <= FragmentBounces && left > 0.2f; b++)
+            {
+                if (!Physics.Raycast(pos, dir, out var hit, left, _hitMask, QueryTriggerInteraction.Ignore))
+                {
+                    t.Predicted.Add(pos + dir * left);
+                    length += left;
+                    break;
+                }
+                t.Predicted.Add(hit.point);
+                length += hit.distance;
+                if (hit.collider != null && hit.collider.GetComponent<BodyPartCollider>() != null) break;
+                Vector3 n = hit.normal;
+                dir = Vector3.Reflect(dir, n) + UnityEngine.Random.insideUnitSphere * scatter;
+                if (Vector3.Dot(dir, n) < 0.1f) dir += n * 0.3f;
+                dir.Normalize();
+                pos = hit.point + n * 0.01f;
+                left = (left - hit.distance) * BounceKeep;
+            }
+            if (t.Predicted.Count < 2) return;
+            t.Length = length;
+            t.Speed = Mathf.Min(speed, FakeSpeedMax);
+            t.Ended = t.Born + length / t.Speed;
+            Trails.Add(t);
+        }
+
+        private static bool EnsureMask()
+        {
+            if (!_haveMask)
+            {
+                _haveMask = true;
+                var f = AccessTools.Field(typeof(BallisticsCalculatorConstants), "HitMask");
+                _hitMask = f != null ? ((LayerMask)f.GetValue(null)).value : 0;
+                if (_hitMask == 0) Log.Error("Trajectories: BallisticsCalculatorConstants.HitMask not found");
+            }
+            return _hitMask != 0;
+        }
+
         private const float Step = 0.01f;
         private static Func<float, float> _g1;
         private static int _hitMask;
         private static bool _haveMask;
-        private static readonly RaycastHit[] _hits = new RaycastHit[16];
+        private static readonly RaycastHit[] _hits = new RaycastHit[32];
 
         private static void Predict(Trail t, Shot s, Collider from)
         {
@@ -216,16 +302,7 @@ namespace Bliss.Features.Trajectories
 
         private static void Simulate(Trail t, Shot s, Vector3 pos, Vector3 v, Collider from, float life)
         {
-            if (!_haveMask)
-            {
-                _haveMask = true;
-                var f = AccessTools.Field(typeof(BallisticsCalculatorConstants), "HitMask");
-                _hitMask = f != null ? ((LayerMask)f.GetValue(null)).value : 0;
-                if (_hitMask == 0) Log.Error("Trajectories: BallisticsCalculatorConstants.HitMask not found");
-            }
-            if (_hitMask == 0) return;
-
-            if (v.sqrMagnitude < 1f) return;
+            if (!EnsureMask() || v.sqrMagnitude < 1f) return;
 
             float massKg = s.BulletMassGram / 1000f;
             float dM = s.BulletDiameterMilimeters / 1000f;
@@ -239,6 +316,7 @@ namespace Bliss.Features.Trajectories
             var shooter = s.Player;
             int steps = Mathf.CeilToInt(Mathf.Clamp(life, 0.1f, 4f) / Step);
             if (t.Predicted.Count == 0) t.Predicted.Add(pos);
+            Vector3 castFrom = pos;
             for (int i = 0; i < steps; i++)
             {
                 float speed = v.magnitude;
@@ -248,10 +326,15 @@ namespace Bliss.Features.Trajectories
                 Vector3 next = pos + v * Step + 5e-5f * a;
                 v += a * Step;
 
-                if (Cast(pos, next, shooter, from, out var hit)) { t.Predicted.Add(hit); return; }
                 pos = next;
-                if ((i & 3) == 3) t.Predicted.Add(pos);
+                if ((i & 3) == 3 || i == steps - 1)
+                {
+                    if (Cast(castFrom, pos, shooter, from, out var hit)) { t.Predicted.Add(hit); return; }
+                    castFrom = pos;
+                    t.Predicted.Add(pos);
+                }
             }
+            if (pos != castFrom && Cast(castFrom, pos, shooter, from, out var last)) { t.Predicted.Add(last); return; }
             if (t.Predicted[t.Predicted.Count - 1] != pos) t.Predicted.Add(pos);
         }
 
@@ -361,11 +444,14 @@ namespace Bliss.Features.Trajectories
         public static void Prune(TrailKind kind, float maxAge)
         {
             float now = Time.time;
-            for (int i = Trails.Count - 1; i >= 0; i--)
+            int w = 0;
+            for (int i = 0; i < Trails.Count; i++)
             {
                 var t = Trails[i];
-                if (t.Kind == kind && t.Shot == null && now - t.Ended > maxAge) Trails.RemoveAt(i);
+                if (t.Kind == kind && t.Shot == null && now - t.Ended > maxAge) continue;
+                Trails[w++] = t;
             }
+            if (w < Trails.Count) Trails.RemoveRange(w, Trails.Count - w);
         }
 
         public static void Clear()

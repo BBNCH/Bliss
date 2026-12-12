@@ -53,6 +53,23 @@ namespace Bliss.Features.Cameras
 
             try
             {
+                var nvType = typeof(BSG.CameraEffects.NightVision);
+                var preCull = AccessTools.Method(nvType, "OnPreCull");
+                var idField = AccessTools.Field(nvType, "_nightVisionOn");
+                if (preCull == null || idField == null) Log.Warn("Vision: NightVision.OnPreCull not found, no visor keeps the goggle picture");
+                else
+                {
+                    _nvOnId = (int)idField.GetValue(null);
+                    _nvCB = AccessTools.FieldRefAccess<BSG.CameraEffects.NightVision, UnityEngine.Rendering.CommandBuffer>("_nightVisionCB");
+                    _nvSsaa = AccessTools.Field(nvType, "_ssaaPropagator");
+                    _nvSetMat = _nvSsaa != null ? AccessTools.Method(_nvSsaa.FieldType, "SetNightVisionMaterial") : null;
+                    Plugin.Harmony.Patch(preCull, prefix: new HarmonyMethod(typeof(VisionFeature), nameof(NightPreCullPrefix)));
+                }
+            }
+            catch (Exception ex) { Log.ErrorOnce("vision.nvpatch", ex); }
+
+            try
+            {
                 _thermalSwitch = Delegate<Action<ThermalVision, bool>>(typeof(ThermalVision), "Switch");
                 _nightSwitch = Delegate<Action<BSG.CameraEffects.NightVision, bool>>(typeof(BSG.CameraEffects.NightVision), "Switch");
                 _maskHold = Delegate<Action<BSG.CameraEffects.TextureMask, BSG.CameraEffects.ITextureMaskHolder, bool>>(
@@ -84,6 +101,27 @@ namespace Bliss.Features.Cameras
                 catch (Exception ex) { Log.ErrorOnce("vision.patch." + name, ex); }
             }
             return n;
+        }
+
+        private static int _nvOnId;
+        private static AccessTools.FieldRef<BSG.CameraEffects.NightVision, UnityEngine.Rendering.CommandBuffer> _nvCB;
+        private static System.Reflection.FieldInfo _nvSsaa;
+        private static System.Reflection.MethodInfo _nvSetMat;
+        private static readonly object[] _nullMaterial = { null };
+
+        private static bool NightPreCullPrefix(BSG.CameraEffects.NightVision __instance)
+        {
+            if (!_hideVisor || _nOurs || __instance == null) return true;
+            try
+            {
+                if (!__instance.On) return true;
+                Shader.SetGlobalFloat(_nvOnId, 0f);
+                _nvCB(__instance)?.Clear();
+                var prop = _nvSsaa?.GetValue(__instance) as UnityEngine.Object;
+                if (prop != null) _nvSetMat?.Invoke(prop, _nullMaterial);
+                return false;
+            }
+            catch (Exception ex) { Log.ErrorOnce("vision.nvskip", ex); return true; }
         }
 
         private static bool EffectPrefix(object[] __args) => !_hideEffects || !Pass(__args);
@@ -221,7 +259,7 @@ namespace Bliss.Features.Cameras
         {
             ui.Tip("Hides injury and status screen effects: pain, double vision,\nblur, tremor, blood, flashbang whiteout, frost, water");
             ui.Toggle("No effects", ref _cfg.NoEffects);
-            ui.Tip("Hides face shield and visor glass, goggle and gas mask overlays");
+            ui.Tip("Hides face shield and visor glass, goggle and gas mask overlays,\nand the green picture of your night vision goggles");
             ui.Toggle("No visor", ref _cfg.NoVisor);
             ui.Tip("Light: dark maps lit up and no fog, colours kept.\nThe others are the game's thermal palettes");
             ui.Toggle("Thermal vision", ref _cfg.Thermal, ref _cfg.ThermalKey);

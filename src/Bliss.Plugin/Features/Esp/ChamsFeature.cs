@@ -44,7 +44,8 @@ namespace Bliss.Features.Esp
         private readonly Config _cfg = new Config();
         private static ChamsFeature _instance;
 
-        public static Color SelfColor => _instance != null ? _instance._cfg.Self.Color : Hex.Parse("#E6CCF5");
+        public static Color SelfColor => _instance != null ? _instance._cfg.Self.Color : DefaultSelf;
+        private static readonly Color DefaultSelf = Hex.Parse("#E6CCF5");
 
         public ChamsFeature() { _instance = this; }
         public override string Id => "chams";
@@ -376,7 +377,9 @@ namespace Bliss.Features.Esp
             float now = Time.unscaledTime;
             if (now < t.NextScan && t.Group == group) return;
             t.Group = group;
-            t.NextScan = now + 0.5f + UnityEngine.Random.value * 0.1f;
+            float far = 0f;
+            try { far = GameState.Local != null && (p.transform.position - GameState.Local.Transform.position).sqrMagnitude > 50f * 50f ? 1f : 0f; } catch { }
+            t.NextScan = now + 0.5f + far + UnityEngine.Random.value * 0.1f;
             Scan(p, t);
         }
 
@@ -409,7 +412,7 @@ namespace Bliss.Features.Esp
             for (int k = 0; k < _scan.Count; k++)
             {
                 var r = _scan[k];
-                if (r == null || r is LineRenderer || r is TrailRenderer || r.GetType().Name == "ParticleSystemRenderer") continue;
+                if (r == null || r is LineRenderer || r is TrailRenderer || r is ParticleSystemRenderer) continue;
                 var real = RealMaterials(r);
                 if (real == null || real.Length == 0) continue;
 

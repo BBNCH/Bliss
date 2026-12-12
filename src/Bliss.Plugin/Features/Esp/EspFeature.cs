@@ -174,13 +174,19 @@ namespace Bliss.Features.Esp
 
             if (GameCamera.InScopeLens(chestScr)) return;
 
+            Project(s);
+
             float minX = float.MaxValue, minY = float.MaxValue, maxX = float.MinValue, maxY = float.MinValue;
             int n = 0;
             foreach (var b in BoxBones)
             {
-                Vector3 w = s.BonePos(b);
-                if (b == Bone.Head) w += Vector3.up * 0.18f;
-                if (!GameCamera.WorldToScreen(w, out var sp)) continue;
+                Vector2 sp;
+                if (b == Bone.Head)
+                {
+                    if (!GameCamera.WorldToScreen(s.BonePos(b) + Vector3.up * 0.18f, out sp)) continue;
+                }
+                else if (!_on[(int)b]) continue;
+                else sp = _scr[(int)b];
                 minX = Mathf.Min(minX, sp.x); maxX = Mathf.Max(maxX, sp.x);
                 minY = Mathf.Min(minY, sp.y); maxY = Mathf.Max(maxY, sp.y);
                 n++;
@@ -202,6 +208,16 @@ namespace Bliss.Features.Esp
             }
             if (_cfg.HealthBar) DrawHealthBar(s, box);
             DrawLabels(s, box);
+        }
+
+        private static readonly int BoneCount = Enum.GetValues(typeof(Bone)).Length;
+        private static readonly Vector2[] _scr = new Vector2[BoneCount];
+        private static readonly bool[] _on = new bool[BoneCount];
+
+        private static void Project(PlayerState s)
+        {
+            for (int i = 0; i < BoneCount; i++)
+                _on[i] = GameCamera.WorldToScreen(s.BonePos((Bone)i), out _scr[i]);
         }
 
         private static bool OnScreen(Vector2 p, float margin) =>
@@ -294,10 +310,9 @@ namespace Bliss.Features.Esp
             Color32 c = _cfg.SkeletonColor;
             foreach (var (a, b) in Links)
             {
-                var ta = bones[(int)a]; var tb = bones[(int)b];
-                if (ta == null || tb == null) continue;
-                if (GameCamera.WorldToScreen(ta.position, out var pa) && GameCamera.WorldToScreen(tb.position, out var pb))
-                    Overlay2D.Line(pa, pb, c, _cfg.SkeletonWidth, snap: false);
+                int ia = (int)a, ib = (int)b;
+                if (bones[ia] == null || bones[ib] == null || !_on[ia] || !_on[ib]) continue;
+                Overlay2D.Line(_scr[ia], _scr[ib], c, _cfg.SkeletonWidth, snap: false);
             }
         }
 
@@ -306,7 +321,8 @@ namespace Bliss.Features.Esp
             var head = s.Head;
             if (head == null) return;
             Vector3 hp = head.position;
-            if (!GameCamera.WorldToScreen(hp, out var c)) return;
+            if (!_on[(int)Bone.Head]) return;
+            var c = _scr[(int)Bone.Head];
             var cam = GameCamera.Current;
             if (!GameCamera.WorldToScreen(hp + cam.transform.right * 0.12f, out var e)) return;
             Overlay2D.Circle(c, Mathf.Max(2f, (e - c).magnitude), _cfg.SkeletonColor, _cfg.SkeletonWidth, snap: false);
@@ -323,6 +339,8 @@ namespace Bliss.Features.Esp
                 Overlay2D.Line(pa, pb, _cfg.AimLineColor, 1.2f, snap: false);
         }
 
+        private static readonly Color LowHealth = Hex.Parse("#E0483E"), TargetColor = Hex.Parse("#FF4A4A");
+
         private void DrawHealthBar(PlayerState s, Rect box)
         {
             float f = s.HpFraction;
@@ -333,7 +351,7 @@ namespace Bliss.Features.Esp
                 Overlay2D.FilledRect(new Rect(box.x - 5f, box.y + 1f, 2f, (box.height - 2f) * f), Color.Lerp(Color.red, Color.green, f));
                 return;
             }
-            Color fill = Color.Lerp(Hex.Parse("#E0483E"), _cfg.HealthColor, Mathf.Clamp01(f * 1.4f - 0.2f));
+            Color fill = Color.Lerp(LowHealth, _cfg.HealthColor, Mathf.Clamp01(f * 1.4f - 0.2f));
             Overlay2D.FilledRect(new Rect(box.x - 4f, box.y - 1f, 4f, box.height + 2f), new Color(0f, 0f, 0f, 0.45f));
             Overlay2D.FilledRect(new Rect(box.x - 3f, box.y, 2f, Mathf.Max(1f, box.height * f)), fill);
         }
@@ -342,7 +360,7 @@ namespace Bliss.Features.Esp
 
         private sealed class Labels
         {
-            public int Version = -1;
+            public int Version = -1, Flags = -1;
             public string Name, Health, Armor, Side, Weapon;
             public int DistanceM = -1;
             public string Distance;
@@ -357,9 +375,10 @@ namespace Bliss.Features.Esp
                 if (_labels.Count > 256) _labels.Clear();
                 _labels[s] = l = new Labels();
             }
-            if (l.Version != s.Version)
+            if (l.Version != s.Version || l.Flags != _cfg.Flags)
             {
                 l.Version = s.Version;
+                l.Flags = _cfg.Flags;
                 l.Name = s.Name;
                 if (Has(Flag.Level) && s.Level > 0) l.Name += "[" + s.Level + "]";
                 l.Health = Mathf.RoundToInt(s.HpFraction * 100f) + "%";
@@ -387,7 +406,7 @@ namespace Bliss.Features.Esp
                 y += Text2D.Draw(l.Name, new Vector2(cx, y), size, s.Kind == PlayerKind.Boss ? _cfg.BossColor : _cfg.NameColor,
                     TextAlignmentOptions.Bottom, font);
             if (Target != null && Target == s.Player)
-                Text2D.Draw("TARGET", new Vector2(cx, y), size, Hex.Parse("#FF4A4A"), TextAlignmentOptions.Bottom, font);
+                Text2D.Draw("TARGET", new Vector2(cx, y), size, TargetColor, TextAlignmentOptions.Bottom, font);
 
             float lx = box.x - (_cfg.HealthBar ? (_cfg.ClassicHealthBar ? 9f : 7f) : 3f);
             y = box.yMax;

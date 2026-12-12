@@ -31,7 +31,6 @@ namespace Bliss.Features.Hud
             ("silent steps", "movement mods"), ("run and gun", "movement mods"), ("always sprint", "movement mods"),
             ("air stuck", "movement mods"), ("bunnyhop", "movement mods"), ("extended lean", "movement mods"),
             ("silent fov", "rage"), ("auto shoot", "rage"), ("lethal shot", "rage"), ("lethal only", "rage"), ("min damage", "rage"), ("lightning storm", "atmosphere"), ("multipoint", "rage"), ("lethal body aim", "rage"), ("anti-aim", "rage"),
-            ("super no inertia", "movement mods"),
             ("perfect state", "player mods"), ("no aim punch", "player mods"), ("infinite item uses", "player mods"),
             ("quest zones", "quest helper"), ("quest items", "quest helper"), ("objectives", "quest helper"),
             ("fullbright", "world mods"), ("time ", "atmosphere"), ("weather", "atmosphere"),

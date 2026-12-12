@@ -30,6 +30,8 @@ namespace Bliss.Features.Trajectories
             public Color FragmentColor = Hex.Parse("#C9B9F0");
             public float FragmentTime = 4f;
             public float FragmentWidth = 2f;
+            public float FragmentBounces = 4f;
+            public float FragmentScatter = 35f;
             public float BehindWalls = 0.4f;
 
             public float[] HighDir, HighPos, LowDir, LowPos;
@@ -193,6 +195,8 @@ namespace Bliss.Features.Trajectories
         {
             if (Hotkey.Down(_cfg.Key)) { _cfg.Enabled = !_cfg.Enabled; MenuSystem.MarkDirty(); MenuSystem.Toast(_cfg.Enabled ? "Grenades on" : "Grenades off"); }
             ShotTrails.WantFragments = _cfg.Enabled && _cfg.Fragments;
+            ShotTrails.FragmentBounces = Mathf.Clamp(Mathf.RoundToInt(_cfg.FragmentBounces), 0, 8);
+            ShotTrails.FragmentScatter = Mathf.Clamp01(_cfg.FragmentScatter / 100f);
 
             if (!ReferenceEquals(GameState.World, _world)) { _world = GameState.World; _live.Clear(); }
             if (!_cfg.Enabled || !GameState.InRaid) { _live.Clear(); return; }
@@ -374,20 +378,21 @@ namespace Bliss.Features.Trajectories
             Color32 c = _cfg.FragmentColor;
             foreach (var t in ShotTrails.Trails)
             {
-                if (t.Kind != TrailKind.Fragment || !t.Ready || t.Path.Count < 2) continue;
+                if (t.Kind != TrailKind.Fragment || !t.Ready) continue;
                 if (!t.Mine && !ShotTrails.WantOthersFragments) continue;
-                DrawPath(t.Path, c, _cfg.FragmentWidth);
+                var path = t.Path;
+                if (path.Count >= 2) DrawPath(path, c, _cfg.FragmentWidth, smooth: !t.Fake);
             }
         }
 
-        private void DrawPath(List<Vector3> pts, Color32 color, float width)
+        private void DrawPath(List<Vector3> pts, Color32 color, float width, bool smooth = true)
         {
             if (pts.Count < 2) return;
             _scratch.Clear();
             _scratch.Add(pts[0]);
             for (int i = 1; i < pts.Count; i++)
                 if (i == pts.Count - 1 || (pts[i] - _scratch[_scratch.Count - 1]).sqrMagnitude > 0.01f) _scratch.Add(pts[i]);
-            Overlay3D.Polyline(_scratch, color, width, _cfg.BehindWalls, smooth: true);
+            Overlay3D.Polyline(_scratch, color, width, _cfg.BehindWalls, smooth: smooth);
         }
 
         private static readonly Color32 TextColor = Hex.Parse("#EAEAEA");
@@ -448,13 +453,20 @@ namespace Bliss.Features.Trajectories
                 ui.Toggle("AOE sphere", ref _cfg.Aoe);
                 using (ui.Disabled(!_cfg.Aoe)) ui.ColorPicker("AOE color", ref _cfg.AoeColor);
                 ui.Toggle("Label and fuse", ref _cfg.Labels);
-                ui.Tip("The real paths of the fragments after a grenade goes off, ricochets included.\nWhose: the Tracers' Shots setting (Mine: only your own grenades)");
+                ui.Tip("The paths of the fragments after a grenade goes off.\nWhose: the Tracers' Shots setting (Mine: only your own grenades)");
                 ui.Toggle("Fragment paths", ref _cfg.Fragments);
                 using (ui.Disabled(!_cfg.Fragments))
                 {
                     ui.ColorPicker("Fragment color", ref _cfg.FragmentColor);
                     ui.Slider("Fragment time", ref _cfg.FragmentTime, 1f, 15f, 0, "s");
                     ui.Slider("Fragment width", ref _cfg.FragmentWidth, 1f, 4f, 1, "px");
+                    ui.Tip("Each fragment bounces off walls this many times, for a web of ricochets.\nVisual only: the real fragments don't change. 0 shows the game's real fragment paths");
+                    ui.Slider("Ricochets", ref _cfg.FragmentBounces, 0f, 8f, 0, "");
+                    using (ui.Disabled(_cfg.FragmentBounces < 0.5f))
+                    {
+                        ui.Tip("How far each bounce strays from a clean mirror bounce");
+                        ui.Slider("Ricochet scatter", ref _cfg.FragmentScatter, 0f, 100f, 0, "%");
+                    }
                 }
                 float pct = _cfg.BehindWalls * 100f;
                 ui.Tip("How visible lines are behind walls");

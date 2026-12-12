@@ -33,7 +33,8 @@ namespace Bliss.Game
         public float Distance;
 
         public Transform[] Bones;
-        internal float NextSlow, NextVisibility;
+        internal float NextSlow, NextVisibility, NextArmor;
+        internal EFT.InventoryLogic.Item LastItem;
 
         public float HpFraction => HpMax > 0f ? Mathf.Clamp01(Hp / HpMax) : 1f;
 
@@ -136,7 +137,7 @@ namespace Bliss.Game
                     if (!s.IsAI) HumansPresent = true;
 
                     s.Distance = Vector3.Distance(camPos, p.Transform.position);
-                    if (now >= s.NextSlow) { RefreshSlow(s); s.NextSlow = now + 0.25f; }
+                    if (now >= s.NextSlow) { RefreshSlow(s, now); s.NextSlow = now + 0.25f; }
                     if (now >= s.NextVisibility) { RefreshVisibility(s, camPos); s.NextVisibility = now + 0.1f; }
                     Players.Add(s);
                 }
@@ -232,9 +233,13 @@ namespace Bliss.Game
 
         // Periodic facts
 
-        private static void RefreshSlow(PlayerState s)
+        private static void RefreshSlow(PlayerState s, float now)
         {
             var p = s.Player;
+            float hpWas = s.Hp, hpMaxWas = s.HpMax;
+            string weaponWas = s.Weapon, modeWas = s.FireMode;
+            int ammoWas = s.Ammo, ammoMaxWas = s.AmmoMax, armorWas = s.ArmorClass, headWas = s.HeadArmorClass;
+            bool aimWas = s.Aiming;
             try
             {
                 var hp = p.HealthController.GetBodyPartHealth(EBodyPart.Common, true);
@@ -246,7 +251,7 @@ namespace Bliss.Game
             {
                 var hands = p.HandsController;
                 var item = hands?.Item;
-                s.Weapon = item != null ? ShortName(item) : "";
+                if (!ReferenceEquals(item, s.LastItem)) { s.LastItem = item; s.Weapon = item != null ? ShortName(item) : ""; }
                 s.Aiming = hands is Player.FirearmController fc && fc.IsAiming;
                 if (item is Weapon w)
                 {
@@ -258,9 +263,16 @@ namespace Bliss.Game
             }
             catch (Exception ex) { Log.ErrorOnce("gamestate.hands", ex); }
 
-            try { s.ArmorClass = ArmorOf(p); s.HeadArmorClass = HeadArmorOf(p); }
-            catch (Exception ex) { Log.ErrorOnce("gamestate.armor", ex); }
-            s.Version++;
+            if (now >= s.NextArmor)
+            {
+                s.NextArmor = now + 2f;
+                try { s.ArmorClass = ArmorOf(p); s.HeadArmorClass = HeadArmorOf(p); }
+                catch (Exception ex) { Log.ErrorOnce("gamestate.armor", ex); }
+            }
+
+            if (s.Hp != hpWas || s.HpMax != hpMaxWas || !ReferenceEquals(s.Weapon, weaponWas) || !ReferenceEquals(s.FireMode, modeWas) ||
+                s.Ammo != ammoWas || s.AmmoMax != ammoMaxWas || s.ArmorClass != armorWas || s.HeadArmorClass != headWas || s.Aiming != aimWas)
+                s.Version++;
         }
 
         internal static string ShortName(Item item)
