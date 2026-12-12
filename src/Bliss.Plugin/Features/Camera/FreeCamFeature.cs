@@ -83,7 +83,6 @@ namespace Bliss.Features.Cameras
         {
             var cam = GameCamera.Current;
             if (!GameState.InRaid || cam == null) return;
-            if (!GameState.CombatAllowed) { MenuSystem.Toast("Free-cam is off: other players are in this raid"); return; }
             _cam = cam;
             _camParent = cam.transform.parent;
             _camLocalPos = cam.transform.localPosition;
