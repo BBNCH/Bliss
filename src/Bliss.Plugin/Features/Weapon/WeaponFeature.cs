@@ -24,6 +24,7 @@ namespace Bliss.Features.Weapons
             public float AimSpeed = 2f;
             public bool InfiniteAmmo;
             public bool InstantHit;
+            public bool NoDropOff;
         }
 
         private static readonly Config _cfg = new Config();
@@ -46,6 +47,16 @@ namespace Bliss.Features.Weapons
             Patch(fc, "GetMalfunctionState", prefix: nameof(MalfunctionPrefix));
             Patch(typeof(ProceduralWeaponAnimation), "UpdateWeaponVariables", postfix: nameof(AimSpeedPostfix));
             Patch(typeof(EFT.Ballistics.Shot), "Tick", prefix: nameof(TickPrefix));
+            try
+            {
+                var create = AccessTools.Method(typeof(EFT.Ballistics.Shot), "Create");
+                if (create == null) Log.Error("Weapon: Shot.Create not found; no drop off is off");
+                else Plugin.Harmony.Patch(create, postfix: new HarmonyMethod(typeof(WeaponFeature), nameof(CreatePostfix)) { priority = Priority.First });
+                _gravity = AccessTools.FieldRefAccess<EFT.Ballistics.TrajectoryCalculator, Vector3>("gravity");
+                _drag = AccessTools.FieldRefAccess<EFT.Ballistics.TrajectoryCalculator, float>("bulletBallisticCoefficient");
+                _cursor = AccessTools.FieldRefAccess<EFT.Ballistics.TrajectoryCalculator, int>("cursorIndex");
+            }
+            catch (Exception ex) { Log.ErrorOnce("weapon.init.dropoff", ex); }
             try
             {
                 var op = AccessTools.TypeByName("EFT.Player+FirearmController+FireOperationBase");
@@ -117,6 +128,39 @@ namespace Bliss.Features.Weapons
             catch (Exception ex) { Log.ErrorOnce("weapon.instant", ex); }
             finally { _ticking = false; }
             return false;
+        }
+
+        // No drop off
+
+        public static bool NoDropOffOn => _cfg.NoDropOff && Allowed;
+
+        private static AccessTools.FieldRef<EFT.Ballistics.TrajectoryCalculator, Vector3> _gravity;
+        private static AccessTools.FieldRef<EFT.Ballistics.TrajectoryCalculator, float> _drag;
+        private static AccessTools.FieldRef<EFT.Ballistics.TrajectoryCalculator, int> _cursor;
+
+        private static void CreatePostfix(EFT.Ballistics.Shot __result, string player, Item weapon)
+        {
+            try
+            {
+                if (!_cfg.NoDropOff || !Allowed || _gravity == null || __result == null || !(weapon is Weapon)) return;
+                var me = GameState.Local;
+                if (me == null || player != me.ProfileId) return;
+                var t = __result.TrajectoryInfo;
+                if (t == null || _cursor(t) != 0) return;
+                _gravity(t) = Vector3.zero;
+                _drag(t) = 0f;
+            }
+            catch (Exception ex) { Log.ErrorOnce("weapon.dropoff", ex); }
+        }
+
+        public static bool IsStraight(EFT.Ballistics.Shot s)
+        {
+            try
+            {
+                var t = s?.TrajectoryInfo;
+                return t != null && _gravity != null && _gravity(t) == Vector3.zero && _drag(t) == 0f;
+            }
+            catch { return false; }
         }
 
         // No spread
@@ -206,13 +250,14 @@ namespace Bliss.Features.Weapons
             if (!Allowed) return;
             if (_cfg.InfiniteAmmo) into.Add("infinite ammo");
             if (_cfg.InstantHit) into.Add("instant hit");
+            if (_cfg.NoDropOff) into.Add("no drop off");
         }
 
         // Menu
 
         public override void DrawMenu(Ui ui)
         {
-            ui.Tip("Every shot goes exactly where the barrel points.\nShotgun pellets still spread around that line");
+            ui.Tip("Shots go exactly where the barrel points");
             ui.Toggle("No spread", ref _cfg.NoSpread, ref _cfg.NoSpreadKey);
             ui.Tip("No misfires, jams, slide or feed failures");
             ui.Toggle("No malfunctions", ref _cfg.NoMalfunctions);
@@ -220,10 +265,12 @@ namespace Bliss.Features.Weapons
             ui.Toggle("Fast aim", ref _cfg.FastAim);
             using (ui.Disabled(!_cfg.FastAim)) ui.Slider("Aim speed", ref _cfg.AimSpeed, 1f, 5f, 1, "x");
             ui.Separator();
-            ui.Tip("Your magazine never runs down while it has a round in it");
+            ui.Tip("Your magazine never runs down");
             ui.Toggle("Infinite ammo", ref _cfg.InfiniteAmmo);
-            ui.Tip("Your bullets land the moment you fire, on their normal\ncurve (no travel time, so no leading moving targets)");
+            ui.Tip("Bullets land the moment you fire");
             ui.Toggle("Instant hit", ref _cfg.InstantHit);
+            ui.Tip("Bullets fly straight with full damage at any range");
+            ui.Toggle("No drop off", ref _cfg.NoDropOff);
         }
     }
 }

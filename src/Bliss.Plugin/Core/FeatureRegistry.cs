@@ -111,15 +111,14 @@ namespace Bliss.Core
                 if (e.Faulted)
                 {
                     ui.Warning();
-                    ui.Tip("This part of Bliss hit errors and was switched off.\nOften a game update changed what it uses. Details are in BepInEx/LogOutput.log.");
+                    ui.Tip("Switched off after errors (see LogOutput.log)");
                     ui.Label($"{Title(e.Feature.Id)}: unavailable");
                     continue;
                 }
                 if (e.StartProblems > 0)
                 {
                     ui.Warning();
-                    ui.Tip($"{e.StartProblems} thing(s) couldn't be set up when the game started, so some options here may do nothing.\n" +
-                           "Often a game update changed what they use. Details are in BepInEx/LogOutput.log.");
+                    ui.Tip($"{e.StartProblems} part(s) failed to start (see LogOutput.log)");
                     ui.Label($"{Title(e.Feature.Id)}: partly unavailable");
                 }
                 Run(e, "menu", f => f.DrawMenu(ui));

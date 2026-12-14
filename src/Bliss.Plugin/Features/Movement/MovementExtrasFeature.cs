@@ -378,18 +378,18 @@ namespace Bliss.Features.Movement
         public override void DrawMenu(Ui ui)
         {
             ui.Separator();
-            ui.Tip("Fire while sprinting: from the hip with the gun lowered,\nyou keep sprinting (pair it with silent aim)");
+            ui.Tip("Fire while sprinting (pairs with silent aim)");
             ui.Toggle("Run and gun", ref _cfg.RunAndGun);
-            ui.Tip("Sprint whenever you move forward (not while aiming)");
+            ui.Tip("Sprint whenever you move forward");
             ui.Toggle("Always sprint", ref _cfg.AlwaysSprint);
-            ui.Tip("Hold the bind to keep hopping: each jump starts the moment\nyou touch down, with no landing delay and no slowdown");
+            ui.Tip("Hold the bind to keep hopping with no slowdown");
             ui.Toggle("Bunnyhop", ref _cfg.Bunnyhop, ref _cfg.BunnyhopKey);
-            ui.Tip("In a jump, the way you press is the way you go at once,\nat the jump's speed (no inertia in the air)");
+            ui.Tip("Full air control with no inertia");
             using (ui.Disabled(!_cfg.Bunnyhop)) ui.Toggle("Air control", ref _cfg.AirControl);
-            ui.Tip("Hang in the air at your current height while the bind is\nheld (or toggled); you can still move sideways");
+            ui.Tip("Hang in the air at your current height");
             ui.Toggle("Air stuck", ref _cfg.AirStuck, ref _cfg.AirStuckKey);
             using (ui.Disabled(!_cfg.AirStuck)) ui.Enum("Air stuck mode", ref _cfg.AirStuckMode);
-            ui.Tip("Lean your view further out: camera, gun and hands go further\nto the side while your body stays. Grenades leave from out there,\nso you can throw them past the cover you lean out of");
+            ui.Tip("Lean your view and gun further out");
             ui.Toggle("Extended lean", ref _cfg.ExtendedLean);
             using (ui.Disabled(!_cfg.ExtendedLean)) ui.Slider("Lean modifier", ref _cfg.LeanExtra, 0f, 100f, 0, "%");
         }

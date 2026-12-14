@@ -33,6 +33,8 @@ namespace Bliss.Game
         public float Distance;
 
         public Transform[] Bones;
+        internal Collider[] Hitboxes;
+        internal bool HitboxesFound;
         internal float NextSlow, NextVisibility, NextArmor;
         internal EFT.InventoryLogic.Item LastItem;
 
@@ -151,8 +153,6 @@ namespace Bliss.Game
             }
         }
 
-        // One time facts
-
         private static bool NotReallyThere(Player p)
         {
             try { return p.IsAI && p.Profile?.Info?.Settings != null && p.Profile.Info.Settings.Role == WildSpawnType.shooterBTR; }
@@ -230,8 +230,6 @@ namespace Bliss.Game
                 if (s.Bones[(int)Bone.Neck] == null && pb.Neck != null) s.Bones[(int)Bone.Neck] = pb.Neck;
             }
         }
-
-        // Periodic facts
 
         private static void RefreshSlow(PlayerState s, float now)
         {

@@ -510,7 +510,7 @@ namespace Bliss.Menu
         private static void DrawSearch()
         {
             if (_focusSearch) { _focusSearch = false; _ui.FocusText("Search", _query); }
-            _ui.Tip("Finds settings by name in every section.\nEsc clears.");
+            _ui.Tip("Find settings by name (Esc clears)");
             _ui.TextField("Search", ref _query, 40, live: true);
             string q = _query?.Trim();
             if (string.IsNullOrEmpty(q))

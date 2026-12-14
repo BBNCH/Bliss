@@ -195,16 +195,16 @@ namespace Bliss.Features.Fun
             if (_names.Length > 0)
             {
                 ui.Dropdown("Item", ref _pick, _names);
-                ui.Tip("Stackable items (ammo, money) come in full stacks;\nothers one by one");
+                ui.Tip("Ammo and money come in full stacks");
                 ui.SliderInt("Count", ref _cfg.Count, 1, MaxCount);
-                ui.Tip("Put it straight into your rig, pockets or backpack\n(left on the ground if nothing has room)");
+                ui.Tip("Straight into your rig, pockets or backpack");
                 ui.Toggle("Into inventory", ref _cfg.IntoInventory);
                 using (ui.Disabled(_busy || !Allowed))
                     if (ui.Button(_busy ? "Spawning..." : _cfg.IntoInventory ? "Spawn into inventory" : "Spawn near me")) Spawn();
             }
 
             ui.Separator();
-            ui.Tip("Calls a supply plane to the drop point nearest you.\nNot every map has drop points");
+            ui.Tip("Calls a supply plane to the nearest drop point");
             using (ui.Disabled(!Allowed))
                 if (ui.Button("Request airdrop")) Airdrop();
         }

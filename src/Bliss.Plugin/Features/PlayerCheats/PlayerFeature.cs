@@ -167,11 +167,11 @@ namespace Bliss.Features.PlayerCheats
 
         public override void DrawMenu(Ui ui)
         {
-            ui.Tip("Nothing hurts you: no damage, bleeds, fractures,\ncontusion or stun, and you can't die");
+            ui.Tip("Nothing hurts you and you can't die");
             ui.Toggle("God mode", ref _cfg.GodMode, ref _cfg.GodKey);
-            ui.Tip("Energy and hydration stay full, negative effects are\ncleared and body parts are healed (blacked-out ones too)");
+            ui.Tip("Energy and hydration stay full and you heal");
             ui.Toggle("Perfect physical state", ref _cfg.PerfectState);
-            ui.Tip("Getting hit or shaken by explosions doesn't move\nyour view or weapon");
+            ui.Tip("Hits and explosions don't shake your view");
             ui.Toggle("No aim punch", ref _cfg.NoAimPunch);
         }
     }

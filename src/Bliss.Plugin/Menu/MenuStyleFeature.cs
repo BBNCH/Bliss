@@ -27,7 +27,7 @@ namespace Bliss.Menu
             }
             int preset = Array.IndexOf(_presetItems, t.Preset);
             if (preset < 0) preset = _presetItems.Length - 1;
-            ui.Tip("Color presets. Changing any color below makes it Custom");
+            ui.Tip("Color presets (editing a color makes it Custom)");
             if (ui.Dropdown("Theme", ref preset, _presetItems) && preset < MenuTheme.PresetNames.Length)
                 t.ApplyPreset(MenuTheme.PresetNames[preset]);
 
@@ -68,17 +68,17 @@ namespace Bliss.Menu
             if (ui.Button("Reset menu layout")) MenuSystem.ResetLayout();
 
             ui.Separator();
-            ui.Tip("Click, then press a key.\nEsc cancels, Backspace clears.");
+            ui.Tip("Click then press a key (Esc cancels, Backspace clears)");
             ui.Keybind("Menu key", ref cfg.MenuKey);
-            ui.Tip("Opens the menu with the Search box ready for typing");
+            ui.Tip("Opens the menu ready to search");
             ui.Keybind("Search key", ref cfg.SearchKey);
-            ui.Tip("Hides everything Bliss draws and pauses aim, ESP and chams.\nPress again to bring it all back. The menu still opens.");
+            ui.Tip("Hides everything Bliss draws and pauses aim");
             ui.Keybind("Panic key", ref cfg.PanicKey);
-            ui.Tip("Reloads the active profile from disk (hand edits apply)");
+            ui.Tip("Reloads the active profile from disk");
             ui.Keybind("Reload profile key", ref cfg.ReloadProfileKey);
             ui.Keybind("Save profile key", ref cfg.SaveProfileKey);
             ui.Toggle("Esc closes the menu", ref cfg.EscCloses);
-            ui.Tip("Messages from feature hotkeys (\"No recoil on\")\nshow at the bottom of the screen while the menu is closed");
+            ui.Tip("Hotkey messages while the menu is closed");
             ui.Toggle("Hotkey messages", ref cfg.HotkeyToasts);
 
             void Color(string label, ref Color c, MenuTheme th)

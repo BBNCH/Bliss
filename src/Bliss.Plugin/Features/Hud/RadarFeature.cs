@@ -170,7 +170,7 @@ namespace Bliss.Features.Hud
         public override void DrawMenu(Ui ui)
         {
             ui.Separator();
-            ui.Tip("Players around you as dots with their distance.\nDrag it while the menu is open");
+            ui.Tip("Players around you as dots (drag it with the menu open)");
             ui.Toggle("Radar", ref _cfg.Enabled, ref _cfg.Key);
             using (ui.Disabled(!_cfg.Enabled))
             {
@@ -178,10 +178,10 @@ namespace Bliss.Features.Hud
                 ui.Slider("Radar size", ref _cfg.Size, 120f, 480f, 0, "px");
                 ui.Slider("Radar opacity", ref _cfg.Opacity, 0f, 100f, 0, "%");
                 ui.Slider("Dot size", ref _cfg.Dot, 4f, 12f, 0, "px");
-                ui.Tip("Up is where you're looking. Off: north up");
+                ui.Tip("Up is where you look (off: north up)");
                 ui.Toggle("Turn with view", ref _cfg.Rotate);
                 ui.Toggle("Show distances", ref _cfg.Distances);
-                ui.Tip("Players beyond the range sit on the edge.\nOff: they're left out");
+                ui.Tip("Players out of range sit on the edge");
                 ui.Toggle("Out of range on edge", ref _cfg.Edge);
                 ui.ColorPicker("PMCs", ref _cfg.PmcColor);
                 ui.ColorPicker("Scavs", ref _cfg.ScavColor);

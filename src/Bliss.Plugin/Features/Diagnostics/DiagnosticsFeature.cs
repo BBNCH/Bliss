@@ -24,9 +24,7 @@ namespace Bliss.Features.Diagnostics
         public override void DrawMenu(Menu.Ui ui)
         {
             ui.Separator();
-            ui.Tip("Diagnostic tool for troubleshooting: writes Bliss's own frame cost, slow frames and raid start/end\n" +
-                   "to BepInEx/LogOutput.log, to track down performance problems and conflicts with other mods.\n" +
-                   "It changes nothing in the game.");
+            ui.Tip("Writes Bliss frame costs and slow frames to LogOutput.log");
             ui.Toggle("Diagnostics log (dev tool)", ref _cfg.Enabled);
         }
 

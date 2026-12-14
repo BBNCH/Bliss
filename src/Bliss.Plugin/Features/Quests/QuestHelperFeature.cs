@@ -412,16 +412,16 @@ namespace Bliss.Features.Quests
 
         public override void DrawMenu(Ui ui)
         {
-            ui.Tip("Where your started quests' objectives are on this map:\nmark / plant / visit / kill-in-zone places, with distance");
+            ui.Tip("Quest objective places on this map");
             ui.Toggle("Quest zones", ref _cfg.Zones, ref _cfg.ZonesKey);
             using (ui.Disabled(!_cfg.Zones)) ui.Slider("Zone distance", ref _cfg.ZoneDistance, 50f, 2000f, 0, "m");
 
-            ui.Tip("Loose items your started quests still need, with the quest's name\n(quest-only items stay with the Loot labels while those are on)");
+            ui.Tip("Loose items your quests still need");
             ui.Toggle("Quest items", ref _cfg.Items);
             using (ui.Disabled(!_cfg.Items)) ui.Slider("Item distance", ref _cfg.ItemDistance, 25f, 500f, 0, "m");
 
             ui.Separator();
-            ui.Tip("Your quests and their unfinished objectives, with progress\nand distance, on the left side of the screen");
+            ui.Tip("Your quests and objectives on the left");
             ui.Toggle("Objectives panel", ref _cfg.Panel, ref _cfg.PanelKey);
             using (ui.Disabled(!_cfg.Panel))
             {

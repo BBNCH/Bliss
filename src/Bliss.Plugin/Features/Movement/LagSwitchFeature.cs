@@ -288,14 +288,14 @@ namespace Bliss.Features.Movement
         public override void DrawMenu(Ui ui)
         {
             ui.Separator();
-            ui.Tip("Your body stays where it is (bots still see, hear and shoot it there)\nwhile your view walks off; let go and your body jumps to where you walked");
+            ui.Tip("Your body stays put while your view walks off");
             ui.Toggle("Lag switch", ref _cfg.Enabled, ref _cfg.Key);
             using (ui.Disabled(!_cfg.Enabled))
             {
                 int m = (int)_cfg.Mode;
                 if (ui.Dropdown("Lag switch key", ref m, ModeNames)) _cfg.Mode = (Mode)m;
                 ui.Slider("Ghost speed", ref _cfg.Speed, 1f, 8f, 1, " m/s");
-                ui.Tip("\"lag: ON / OFF\" just to the top right of the crosshair");
+                ui.Tip("Lag state next to the crosshair");
                 ui.Toggle("Lag label", ref _cfg.Label);
                 ui.ColorPicker("Lag ON color", ref _cfg.OnColor);
                 ui.ColorPicker("Lag OFF color", ref _cfg.OffColor);

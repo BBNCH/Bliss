@@ -442,29 +442,28 @@ namespace Bliss.Features.Trajectories
             ui.Toggle("Grenades", ref _cfg.Enabled, ref _cfg.Key);
             using (ui.Disabled(!_cfg.Enabled))
             {
-                ui.Tip("Predicted path while you hold a grenade, using the game's throw force and physics.\n" +
-                       "It learns the release point from your first high and first low throw");
+                ui.Tip("Where your grenade will land");
                 ui.Toggle("Throw line", ref _cfg.ThrowLine);
                 using (ui.Disabled(!_cfg.ThrowLine)) ui.ColorPicker("Line color", ref _cfg.ThrowLineColor);
                 ui.Toggle("Bounce dots", ref _cfg.BounceDots);
-                ui.Tip("Show grenades thrown by others too, with where they'll land");
+                ui.Tip("Grenades thrown by others too");
                 ui.Toggle("Others' grenades", ref _cfg.Others);
-                ui.Tip("Damage radius (the grenade's max explosion distance), while a grenade is live");
+                ui.Tip("Damage radius of live grenades");
                 ui.Toggle("AOE sphere", ref _cfg.Aoe);
                 using (ui.Disabled(!_cfg.Aoe)) ui.ColorPicker("AOE color", ref _cfg.AoeColor);
                 ui.Toggle("Label and fuse", ref _cfg.Labels);
-                ui.Tip("The paths of the fragments after a grenade goes off.\nWhose: the Tracers' Shots setting (Mine: only your own grenades)");
+                ui.Tip("Fragment paths after a grenade goes off");
                 ui.Toggle("Fragment paths", ref _cfg.Fragments);
                 using (ui.Disabled(!_cfg.Fragments))
                 {
                     ui.ColorPicker("Fragment color", ref _cfg.FragmentColor);
                     ui.Slider("Fragment time", ref _cfg.FragmentTime, 1f, 15f, 0, "s");
                     ui.Slider("Fragment width", ref _cfg.FragmentWidth, 1f, 4f, 1, "px");
-                    ui.Tip("Each fragment bounces off walls this many times, for a web of ricochets.\nVisual only: the real fragments don't change. 0 shows the game's real fragment paths");
+                    ui.Tip("Extra bounces drawn for each fragment (0 = real paths)");
                     ui.Slider("Ricochets", ref _cfg.FragmentBounces, 0f, 8f, 0, "");
                     using (ui.Disabled(_cfg.FragmentBounces < 0.5f))
                     {
-                        ui.Tip("How far each bounce strays from a clean mirror bounce");
+                        ui.Tip("How much each bounce strays");
                         ui.Slider("Ricochet scatter", ref _cfg.FragmentScatter, 0f, 100f, 0, "%");
                     }
                 }

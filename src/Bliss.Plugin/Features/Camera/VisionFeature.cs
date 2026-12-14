@@ -257,11 +257,11 @@ namespace Bliss.Features.Cameras
 
         public override void DrawMenu(Ui ui)
         {
-            ui.Tip("Hides injury and status screen effects: pain, double vision,\nblur, tremor, blood, flashbang whiteout, frost, water");
+            ui.Tip("Hides pain, blur, blood, flashbang and other screen effects");
             ui.Toggle("No effects", ref _cfg.NoEffects);
-            ui.Tip("Hides face shield and visor glass, goggle and gas mask overlays,\nand the green picture of your night vision goggles");
+            ui.Tip("Hides visor glass, mask overlays and the night vision tint");
             ui.Toggle("No visor", ref _cfg.NoVisor);
-            ui.Tip("Light: dark maps lit up and no fog, colours kept.\nThe others are the game's thermal palettes");
+            ui.Tip("Light brightens dark maps, the others are thermal palettes");
             ui.Toggle("Thermal vision", ref _cfg.Thermal, ref _cfg.ThermalKey);
             using (ui.Disabled(!_cfg.Thermal))
             {

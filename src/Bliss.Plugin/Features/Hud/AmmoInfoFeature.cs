@@ -80,7 +80,7 @@ namespace Bliss.Features.Hud
         public override void DrawMenu(Ui ui)
         {
             ui.Separator();
-            ui.Tip("Your rounds left, magazine size and fire mode,\nin the middle of the screen below the crosshair");
+            ui.Tip("Rounds left and fire mode below the crosshair");
             ui.Toggle("Ammo info", ref _cfg.Enabled, ref _cfg.Key);
             using (ui.Disabled(!_cfg.Enabled))
             {

@@ -450,7 +450,7 @@ namespace Bliss.Features.Esp
             if (GameState.HumansPresent)
             {
                 ui.Warning();
-                ui.Tip("Other people are in this raid. Bliss is single-player only, so ESP stays off.");
+                ui.Tip("Other people are in this raid so ESP stays off");
                 ui.Label("Paused: other players present");
             }
 
@@ -458,7 +458,7 @@ namespace Bliss.Features.Esp
             using (ui.Disabled(!_cfg.Enabled))
             {
                 int style = (int)_cfg.Preset;
-                ui.Tip("Modern: the look of the reference images.\nClassic: the old Bliss plugin.\nPicking one resets the options below.");
+                ui.Tip("Picking a style resets the options below");
                 if (ui.Dropdown("Style", ref style, StyleNames)) Apply((Style)style);
                 ui.MultiSelect("Show", ref _cfg.Kinds, KindNames);
                 ui.Slider("Render distance", ref _cfg.MaxDistance, 50f, 1500f, 0, "m");
@@ -481,7 +481,7 @@ namespace Bliss.Features.Esp
                     ui.Slider("Arrow distance", ref _cfg.ArrowRing, 60f, 500f, 0, "px");
                     ui.Slider("Arrow size", ref _cfg.ArrowSize, 4f, 20f, 0, "px");
                 }
-                ui.Tip("Silkscreen pixel font, like the reference images");
+                ui.Tip("Pixel font");
                 ui.Toggle("Pixel font", ref _cfg.PixelFont);
                 using (ui.Disabled(_cfg.PixelFont)) ui.Slider("Text size", ref _cfg.TextSize, 8f, 16f, 0, "px");
 

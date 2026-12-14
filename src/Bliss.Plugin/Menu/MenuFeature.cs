@@ -94,7 +94,7 @@ namespace Bliss.Menu
             ui.Enum("Visuals font", ref _cfg.VisualsFont);
             using (ui.Disabled(_cfg.VisualsFont == VisualsFont.Pixel))
             {
-                ui.Tip("Kinds of visuals text that use the pixel font anyway");
+                ui.Tip("Text that uses the pixel font anyway");
                 ui.MultiSelect("Use pixel font for", ref _cfg.PixelFontFor, ScopeNames);
             }
             switch (ui.Buttons("Save", "Load"))
@@ -137,7 +137,7 @@ namespace Bliss.Menu
             }
             int keepMask = 0;
             for (int i = 0; i < KeepNames.Length; i++) if (Profiles.Switching.Keep.Contains(KeepNames[i])) keepMask |= 1 << i;
-            ui.Tip("Sections a switch leaves as they are, in every profile.\nE.g. keep Visuals and World for a legit / rage pair.\nMenu also keeps the menu look, keys and layout");
+            ui.Tip("Sections a profile switch leaves as they are");
             if (ui.MultiSelect("Switching keeps", ref keepMask, KeepNames))
             {
                 Profiles.Switching.Keep.Clear();
@@ -146,7 +146,7 @@ namespace Bliss.Menu
             }
 
             string name = Profiles.Active;
-            ui.Tip("Click to rename the profile, Enter to apply");
+            ui.Tip("Click to rename, Enter to apply");
             if (ui.TextField("Name", ref name))
             {
                 if (Profiles.Rename(name)) { _profilesAt = -100f; Status($"Renamed to '{Profiles.Active}'"); }

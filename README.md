@@ -21,8 +21,8 @@ To uninstall, delete the `BepInEx/plugins/Bliss` folder.
 
 | Section | What's in it |
 |---|---|
-| **Aim** | Aimbot and silent aim with FOV, smoothing, body aim, visibility checks, target lock, lead and bullet drop, no recoil |
-| **Rage** | Silent aim, auto shoot, lethal shot, min damage override, anti-aim |
+| **Aim** | Aimbot and silent aim with FOV, smoothing, body aim, visibility checks, target lock, lead and bullet drop, miss log, no recoil |
+| **Rage** | Silent aim, auto shoot, lethal shot, min damage override, multipoint, auto-wall, anti-aim |
 | **Visuals** | Player ESP (names, health, weapons, boxes, skeletons), chams, bullet tracers |
 | **World** | Time and weather control, sky, cloud, light and fog colors, sky glow, lightning storms, winter, particles (fireflies, dust, ash, snow), screen filter, fullbright, exfil markers |
 | **Camera** | Third person, free camera, zoom, thermal and night vision, aspect ratio |
@@ -32,7 +32,7 @@ To uninstall, delete the `BepInEx/plugins/Bliss` folder.
 | **Loot** | Loot ESP with prices, quest items, faster looting, inventory tools |
 | **Movement** | Speed hack, high jump, infinite stamina, no weight, no inertia, no fall damage, silent steps, run and gun, bunnyhop with air control, extended lean |
 | **Player** | God mode, perfect physical state, no aim punch, infinite item uses, gear repair |
-| **Weapon** | No spread, no malfunctions, fast aim, infinite ammo, instant hit |
+| **Weapon** | No spread, no malfunctions, fast aim, infinite ammo, instant hit, no drop off |
 | **Grenade** | Throw trajectory and blast radius preview, fragment paths with ricochets |
 | **Quests** | Quest zones and items |
 | **Fun** | Spawn items, request an airdrop, bullet time, big heads, ragdoll launch, kill effects |

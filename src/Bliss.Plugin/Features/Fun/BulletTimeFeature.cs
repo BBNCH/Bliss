@@ -83,7 +83,7 @@ namespace Bliss.Features.Fun
         public override void DrawMenu(Ui ui)
         {
             ui.Separator();
-            ui.Tip("Slows the whole game down, you included.\nThe key turns it on and off (or see Hold)");
+            ui.Tip("Slows the whole game down, you included");
             ui.Toggle("Bullet time", ref _cfg.Enabled, ref _cfg.Key);
             ui.Tip("Slow only while the key is held down");
             ui.Toggle("Hold key to slow", ref _cfg.Hold);

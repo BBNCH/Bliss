@@ -383,12 +383,12 @@ namespace Bliss.Features.World
             ui.Separator();
             ui.Label("Particles");
             ParticleRows(ui, "Dust", _cfg.Dust, "Soft specks drifting in the air, indoors too");
-            ParticleRows(ui, "Fireflies", _cfg.Fireflies, "Glowing dots that wander and blink (outdoors)");
-            ParticleRows(ui, "Ash and embers", _cfg.Ash, "Grey ash falling, a few orange embers rising (outdoors).\nThe color is the ash's");
+            ParticleRows(ui, "Fireflies", _cfg.Fireflies, "Glowing dots that wander (outdoors)");
+            ParticleRows(ui, "Ash and embers", _cfg.Ash, "Ash falling and embers rising (outdoors)");
             ParticleRows(ui, "Snow", _cfg.Snow, "Snow falling around you in any weather (outdoors)");
 
             ui.Separator();
-            ui.Tip("Changes the game's picture (not the HUD or menus)");
+            ui.Tip("Changes the game's picture");
             ui.Toggle("Screen filter", ref _cfg.Filter, ref _cfg.FilterKey);
             using (ui.Disabled(!_cfg.Filter))
             {

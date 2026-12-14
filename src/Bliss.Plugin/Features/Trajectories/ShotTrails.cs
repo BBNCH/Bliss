@@ -307,11 +307,12 @@ namespace Bliss.Features.Trajectories
             float massKg = s.BulletMassGram / 1000f;
             float dM = s.BulletDiameterMilimeters / 1000f;
             float bcIn = s.BallisticCoefficient;
-            bool drag = _g1 != null && massKg > 0f && dM > 0f && bcIn > 0f;
+            bool straight = Weapons.WeaponFeature.IsStraight(s);
+            bool drag = !straight && _g1 != null && massKg > 0f && dM > 0f && bcIn > 0f;
             float bc = drag ? massKg * 0.0014223f / (dM * dM * bcIn) : 0f;
             float slowdown = 1.2f * (dM * dM * Mathf.PI / 4f);
             float massX2 = massKg * 2f;
-            Vector3 g = Physics.gravity;
+            Vector3 g = straight ? Vector3.zero : Physics.gravity;
 
             var shooter = s.Player;
             int steps = Mathf.CeilToInt(Mathf.Clamp(life, 0.1f, 4f) / Step);

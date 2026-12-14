@@ -292,18 +292,18 @@ namespace Bliss.Features.Loot
         public override void DrawMenu(Ui ui)
         {
             ui.Separator();
-            ui.Tip("Containers and bodies show everything at once, no searching");
+            ui.Tip("No searching containers and bodies");
             ui.Toggle("Instant search", ref _cfg.InstantSearch);
-            ui.Tip("Examining an unknown item finishes at once");
+            ui.Tip("Examining items finishes at once");
             ui.Toggle("Instant examine", ref _cfg.InstantExamine);
             ui.Tip("Pick up loot and open doors from further away");
             ui.Toggle("Long reach", ref _cfg.LongReach, ref _cfg.ReachKey);
             using (ui.Disabled(!_cfg.LongReach)) ui.Slider("Reach", ref _cfg.Reach, 1f, 6f, 1, " m");
-            ui.Tip("Pick up loot, search bodies and open doors through walls\n(within reach: pairs well with long reach)");
+            ui.Tip("Loot and open doors through walls");
             ui.Toggle("Loot through walls", ref _cfg.ThroughWalls, ref _cfg.WallsKey);
-            ui.Tip("Opening containers makes no noise for bots to hear (and no lid sound)");
+            ui.Tip("Opening containers makes no noise");
             ui.Toggle("Silent loot", ref _cfg.SilentLoot);
-            ui.Tip("The inventory screen keeps the raid sharp behind it");
+            ui.Tip("No blur behind the inventory");
             ui.Toggle("No inventory blur", ref _cfg.NoInventoryBlur);
         }
     }

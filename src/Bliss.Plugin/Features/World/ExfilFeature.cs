@@ -184,7 +184,7 @@ namespace Bliss.Features.World
 
         public override void DrawMenu(Ui ui)
         {
-            ui.Tip("Exits that count for you, with distance.\nGreen: open. Amber: needs something first (payment, switch, item). Grey: closed");
+            ui.Tip("Your exits with distance\nGreen open, amber needs something, grey closed");
             ui.Toggle("Exfils", ref _cfg.Enabled, ref _cfg.Key);
             using (ui.Disabled(!_cfg.Enabled))
             {
@@ -193,7 +193,7 @@ namespace Bliss.Features.World
                 ui.Toggle("Secret exits", ref _cfg.Secret);
                 ui.Tip("Transits to other maps");
                 ui.Toggle("Transits", ref _cfg.Transits);
-                ui.Tip("Also show exits that are closed this raid");
+                ui.Tip("Also exits closed this raid");
                 ui.Toggle("Show closed", ref _cfg.ShowClosed);
                 using (ui.Disabled(!_cfg.ShowClosed)) ui.ColorPicker("Closed", ref _cfg.ClosedColor);
             }

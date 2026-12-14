@@ -410,7 +410,7 @@ namespace Bliss.Features.Combat
 
         public override void DrawMenu(Ui ui)
         {
-            ui.Tip("An X around the crosshair when your shot lands: white body,\nyellow head, blue armor (nothing got through), red kill");
+            ui.Tip("An X when your shot lands, coloured by body, head, armor or kill");
             ui.Toggle("Hit markers", ref _cfg.HitMarkers);
             using (ui.Disabled(!_cfg.HitMarkers))
             {
@@ -419,12 +419,12 @@ namespace Bliss.Features.Combat
                 ui.Slider("Marker thickness", ref _cfg.MarkerThickness, 1f, 5f, 0, "px");
                 ui.Slider("Marker time", ref _cfg.MarkerTime, 0.1f, 1f, 2, "s");
             }
-            ui.Tip("A click when you hit: higher for the head, two tones for a kill");
+            ui.Tip("A click when you hit");
             ui.Toggle("Hit sound", ref _cfg.HitSound);
             using (ui.Disabled(!_cfg.HitSound)) ui.Slider("Hit volume", ref _cfg.HitVolume, 0f, 100f, 0, "%");
 
             ui.Separator();
-            ui.Tip("The damage each hit really did (after armor), rising from\nwhere it landed; quick hits on one player add up");
+            ui.Tip("Damage each hit did, rising from where it landed");
             ui.Toggle("Damage numbers", ref _cfg.DamageNumbers);
             using (ui.Disabled(!_cfg.DamageNumbers))
             {
@@ -433,7 +433,7 @@ namespace Bliss.Features.Combat
             }
 
             ui.Separator();
-            ui.Tip("Top right: who killed whom, with what, from how far;\na skull for headshots. Your kills and death are outlined");
+            ui.Tip("Top right: who killed whom, with what and how far");
             ui.Toggle("Kill feed", ref _cfg.KillFeed);
             using (ui.Disabled(!_cfg.KillFeed))
             {

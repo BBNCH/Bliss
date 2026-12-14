@@ -172,13 +172,13 @@ namespace Bliss.Features.Loot
         public override void DrawMenu(Ui ui)
         {
             ui.Separator();
-            ui.Tip("Pulls loose items around you to the ground in front of you;\nthey follow you until you pick them up or turn it off");
+            ui.Tip("Pulls loose items around you to your feet");
             ui.Toggle("Loot vacuum", ref _cfg.Enabled, ref _cfg.Key);
             using (ui.Disabled(!_cfg.Enabled))
             {
                 ui.Slider("Vacuum radius", ref _cfg.Radius, 5f, 150f, 0, "m");
                 float k = _cfg.MinValue / 1000f;
-                ui.Tip("Items worth less than this are left alone.\nQuest items always count");
+                ui.Tip("Cheaper items are left alone (quest items always count)");
                 if (ui.Slider("Vacuum min value", ref k, 0f, 500f, 0, "k")) _cfg.MinValue = k * 1000f;
                 ui.Slider("Max items", ref _cfg.MaxItems, 1f, 50f, 0, "");
                 ui.Toggle("Quest items", ref _cfg.QuestItems);

@@ -55,7 +55,7 @@ namespace Bliss.Features.Cameras
         public override void DrawMenu(Ui ui)
         {
             ui.Separator();
-            ui.Tip("Stretched picture: higher values stretch it sideways (about 33% looks\nlike 4:3 stretched), lower values squeeze it for a wider view. 0 = off");
+            ui.Tip("Stretched picture (about 33% looks like 4:3, 0 = off)");
             ui.Slider("Aspect ratio", ref _cfg.Stretch, -25f, 50f, 0, "%");
         }
     }

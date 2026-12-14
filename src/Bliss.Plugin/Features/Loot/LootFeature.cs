@@ -53,7 +53,7 @@ namespace Bliss.Features.Loot
 
         private enum Kind { Loose, Corpse, Container }
 
-        private struct Line { public string Text; public float Value; public bool Quest; }
+        private struct Line { public string Text; public float Value; public bool Quest; public Item Item; }
 
         private sealed class Source
         {
@@ -103,13 +103,12 @@ namespace Bliss.Features.Loot
             _containers.Clear();
             _all.Clear();
             _shown.Clear();
+            if (_labels.Count > 0) _labels.Clear();
             _cursor = 0;
             _nextLoose = 0f;
             _nextContainers = Time.time + 2f;
             _sceneSearches = 0;
         }
-
-        // Finding loot
 
         private readonly HashSet<LootItem> _seen = new HashSet<LootItem>();
         private readonly List<LootItem> _gone = new List<LootItem>();
@@ -178,8 +177,6 @@ namespace Bliss.Features.Loot
             return 1;
         }
 
-        // Valuing it
-
         private readonly List<Line> _found = new List<Line>(16);
         private readonly HashSet<Item> _skip = new HashSet<Item>();
 
@@ -231,10 +228,32 @@ namespace Bliss.Features.Loot
                     break;
             }
             if (_found.Count == 0) return;
-            _found.Sort((a, b) => b.Value.CompareTo(a.Value));
+            _found.Sort(ByValue);
             int keep = Mathf.Clamp(_cfg.ItemsPerSource, 1, 8);
-            for (int i = 0; i < _found.Count && i < keep; i++) s.Lines.Add(_found[i]);
+            for (int i = 0; i < _found.Count && i < keep; i++)
+            {
+                var l = _found[i];
+                l.Text = LabelOf(l);
+                s.Lines.Add(l);
+            }
             s.More = Mathf.Max(0, _found.Count - keep);
+        }
+
+        private static readonly Comparison<Line> ByValue = (a, b) => b.Value.CompareTo(a.Value);
+
+        private struct Label { public float Value; public bool PerSlot; public string Text; }
+        private readonly Dictionary<Item, Label> _labels = new Dictionary<Item, Label>();
+
+        private string LabelOf(in Line l)
+        {
+            bool per = _cfg.PerSlot && !l.Quest;
+            if (_labels.TryGetValue(l.Item, out var lb) && lb.Value == l.Value && lb.PerSlot == per) return lb.Text;
+            string text = l.Quest
+                ? Prices.ShortName(l.Item) + " : quest"
+                : Prices.ShortName(l.Item) + " : " + Prices.Format(l.Value) + (per ? "/slot" : "");
+            if (_labels.Count > 20000) _labels.Clear();
+            _labels[l.Item] = new Label { Value = l.Value, PerSlot = per, Text = text };
+            return text;
         }
 
         private void Consider(Item it)
@@ -244,20 +263,14 @@ namespace Bliss.Features.Loot
             if (t != null && t.QuestItem)
             {
                 if (!_cfg.QuestItems || !QuestItems.Wanted(it.StringTemplateId)) return;
-                _found.Add(new Line { Text = Prices.ShortName(it) + " : quest", Value = float.MaxValue, Quest = true });
+                _found.Add(new Line { Item = it, Value = float.MaxValue, Quest = true });
                 return;
             }
             float v = Prices.Of(it);
             if (_cfg.PerSlot) v /= Prices.Cells(it);
             if (v < _cfg.MinValue) return;
-            _found.Add(new Line
-            {
-                Text = Prices.ShortName(it) + " : " + Prices.Format(v) + (_cfg.PerSlot ? "/slot" : ""),
-                Value = v,
-            });
+            _found.Add(new Line { Item = it, Value = v });
         }
-
-        // Drawing
 
         public override void Draw2D()
         {
@@ -323,36 +336,34 @@ namespace Bliss.Features.Loot
             return s.Obj.transform.position + Vector3.up * 0.15f;
         }
 
-        // Menu
-
         public override void DrawMenu(Ui ui)
         {
-            ui.Tip("Valuable items around you, with their value and distance");
+            ui.Tip("Valuable items around you with value and distance");
             ui.Toggle("Loot", ref _cfg.Enabled, ref _cfg.Key);
             using (ui.Disabled(!_cfg.Enabled))
             {
                 ui.Toggle("Loose items", ref _cfg.Loose);
                 ui.Toggle("Bodies", ref _cfg.Corpses);
                 ui.Toggle("Containers", ref _cfg.Containers);
-                ui.Tip("Quest items your started quests still need, whatever they're worth");
+                ui.Tip("Items your quests still need, whatever their value");
                 ui.Toggle("Quest items", ref _cfg.QuestItems);
 
                 ui.Separator();
-                ui.Tip("Flea: what it sells for on the flea market (from your SPT server).\nTrader: the item's base price");
+                ui.Tip("Flea market price or the trader base price");
                 ui.Enum("Price", ref _cfg.Price);
-                ui.Tip("Value divided by the inventory slots it takes, so small valuables rank above big ones");
+                ui.Tip("Value per inventory slot");
                 ui.Toggle("Value per slot", ref _cfg.PerSlot);
                 float k = _cfg.MinValue / 1000f;
-                ui.Tip(_cfg.PerSlot ? "Only items worth at least this much per slot" : "Only items worth at least this much (whole stack)");
+                ui.Tip(_cfg.PerSlot ? "Only items worth at least this much per slot" : "Only items worth at least this much");
                 if (ui.Slider("Min value", ref k, 0f, 500f, 0, "k")) _cfg.MinValue = k * 1000f;
 
                 ui.Separator();
                 ui.Slider("Max distance", ref _cfg.MaxDistance, 10f, 500f, 0, "m");
                 ui.Tip("Nearest first");
                 ui.SliderInt("Max labels", ref _cfg.MaxLabels, 5, 150);
-                ui.Tip("Most valuable items listed per container or body");
+                ui.Tip("Items listed per container or body");
                 ui.SliderInt("Items per container", ref _cfg.ItemsPerSource, 1, 8);
-                ui.Tip("Show how many more valuable items a container or body holds");
+                ui.Tip("How many more valuables a container holds");
                 ui.Toggle("Show \"+N more\"", ref _cfg.ShowMore);
                 ui.ColorPicker("Color", ref _cfg.Color);
                 using (ui.Disabled(!_cfg.QuestItems)) ui.ColorPicker("Quest color", ref _cfg.QuestColor);

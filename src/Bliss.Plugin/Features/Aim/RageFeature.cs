@@ -37,6 +37,8 @@ namespace Bliss.Features.Aim
             public float MinDamage = 50f;
             public bool BodyAimLethal;
             public bool Multipoint = true;
+            public bool AutoWall;
+            public KeyCode AutoWallKey = KeyCode.None;
 
             public bool AntiAim;
             public KeyCode AntiAimKey = KeyCode.None;
@@ -63,6 +65,7 @@ namespace Bliss.Features.Aim
             AimFeature.SilentFov = () => _cfg.SilentFovOn && Allowed ? FovDegrees : 0f;
             AimFeature.BoneOverride = PickBone;
             AimFeature.SilentFilter = null;
+            AimFeature.WallRule = WallOk;
 
             Patch(AccessTools.Method(typeof(Player), "VisualPass"), nameof(PosePrefix), nameof(PosePostfix));
             CameraOverride.FrameEnded += OnFrameEnded;
@@ -79,8 +82,6 @@ namespace Bliss.Features.Aim
             }
             catch (Exception ex) { Log.ErrorOnce("rage.patch." + m?.Name, ex); }
         }
-
-        // Lethal shot
 
         private struct Lethality
         {
@@ -105,7 +106,7 @@ namespace Bliss.Features.Aim
         {
             bool lethal = _cfg.LethalShot || LethalOnlyOn || MinDamageOn;
             if ((!lethal && !_cfg.BodyAimLethal) || !Allowed || s?.Player == null) return null;
-            var l = LethalityOf(s.Player);
+            var l = LethalityOf(s.Player, s.Distance);
             if (_cfg.BodyAimLethal && l.Thorax) return Bone.Spine3;
             if (!lethal) return null;
             if (l.Head) return Bone.Head;
@@ -122,50 +123,38 @@ namespace Bliss.Features.Aim
         private static bool Killable(PlayerState s)
         {
             if (s?.Player == null) return false;
-            var l = LethalityOf(s.Player);
+            var l = LethalityOf(s.Player, s.Distance);
             if (l.Head || l.Neck || l.Thorax) return true;
             if (!MinDamageOn) return false;
             l.Best(out float dmg);
             return dmg >= _cfg.MinDamage;
         }
 
-        private static bool LethalAt(Player p, Bone b)
+        private static bool LethalAt(Player p, float dist, Bone b)
         {
-            var l = LethalityOf(p);
-            float min = MinDamageOn ? _cfg.MinDamage : float.MaxValue;
-            switch (b)
-            {
-                case Bone.Head: return l.Head || l.HeadDmg >= min;
-                case Bone.Neck: return l.Neck || l.NeckDmg >= min;
-                case Bone.Spine3: case Bone.Spine2: return l.Thorax || l.ThoraxDmg >= min;
-                default: return false;
-            }
+            if (!Ballistics.Current(out var round)) return false;
+            float k = Ballistics.Kept(round, dist);
+            return ZoneOk(p, b, round.Damage * k, round.Pen * k);
         }
 
-        private static Lethality LethalityOf(Player p)
+        private static Lethality LethalityOf(Player p, float dist)
         {
             float now = Time.time;
             if (_lethal.TryGetValue(p, out var l) && now - l.Time < 0.05f) return l;
             l = new Lethality { Time = now };
             try
             {
-                var ammo = CurrentAmmo();
                 var hc = p.HealthController;
-                if (ammo != null && hc != null && hc.IsAlive)
+                if (Ballistics.Current(out var round) && hc != null && hc.IsAlive)
                 {
                     float head = hc.GetBodyPartHealth(EBodyPart.Head, false).Current;
                     float chest = hc.GetBodyPartHealth(EBodyPart.Chest, false).Current;
-                    if (!_armor.TryGetValue(p, out var arm) || now - arm.Time > 0.5f)
-                    {
-                        arm = new ArmorCache { Time = now };
-                        Armor(p, out arm.Head, out arm.Neck, out arm.Chest);
-                        if (_armor.Count > 64) _armor.Clear();
-                        _armor[p] = arm;
-                    }
-                    ZoneArmor headArmor = arm.Head, neckArmor = arm.Neck, chestArmor = arm.Chest;
-                    l.HeadDmg = Damage(ammo, headArmor);
-                    l.NeckDmg = Damage(ammo, neckArmor);
-                    l.ThoraxDmg = Damage(ammo, chestArmor);
+                    var arm = ArmorFor(p, now);
+                    float k = Ballistics.Kept(round, dist);
+                    float dmg = round.Damage * k, pen = round.Pen * k;
+                    l.HeadDmg = Hit(dmg, pen, round.Pellets, arm.Head);
+                    l.NeckDmg = Hit(dmg, pen, round.Pellets, arm.Neck);
+                    l.ThoraxDmg = Hit(dmg, pen, round.Pellets, arm.Chest);
                     l.Head = l.HeadDmg >= head;
                     l.Neck = l.NeckDmg >= head;
                     l.Thorax = l.ThoraxDmg >= chest;
@@ -177,13 +166,32 @@ namespace Bliss.Features.Aim
             return l;
         }
 
-        private static Ammo CurrentAmmo()
+        private static bool WallOk(PlayerState s, Bone zone, float dmg, float pen) => ZoneOk(s?.Player, zone, dmg, pen);
+
+        private static bool ZoneOk(Player p, Bone zone, float dmg, float pen)
         {
-            var me = GameState.Local;
-            if (!(me?.HandsController is Player.FirearmController fc) || fc.Item == null) return null;
-            var w = fc.Item;
-            if (w.FirstLoadedChamberSlot?.ContainedItem is Ammo chambered) return chambered;
-            return w.GetCurrentMagazine()?.FirstRealAmmo() as Ammo;
+            var hc = p?.HealthController;
+            if (hc == null || !hc.IsAlive || !Ballistics.Current(out var round)) return false;
+            var arm = ArmorFor(p, Time.time);
+            ZoneArmor z = default;
+            EBodyPart part;
+            bool vital = false;
+            switch (zone)
+            {
+                case Bone.Head: z = arm.Head; part = EBodyPart.Head; vital = true; break;
+                case Bone.Neck: z = arm.Neck; part = EBodyPart.Head; vital = true; break;
+                case Bone.Spine3: case Bone.Spine2: z = arm.Chest; part = EBodyPart.Chest; vital = true; break;
+                case Bone.Spine1: case Bone.Pelvis: z = arm.Chest; part = EBodyPart.Stomach; break;
+                case Bone.LCollar: case Bone.LUpperarm: case Bone.LForearm: case Bone.LPalm: part = EBodyPart.LeftArm; break;
+                case Bone.RCollar: case Bone.RUpperarm: case Bone.RForearm: case Bone.RPalm: part = EBodyPart.RightArm; break;
+                case Bone.LThigh1: case Bone.LThigh2: case Bone.LCalf: case Bone.LFoot: part = EBodyPart.LeftLeg; break;
+                default: part = EBodyPart.RightLeg; break;
+            }
+            float done = Hit(dmg, pen, round.Pellets, z);
+            bool kills = vital && done >= hc.GetBodyPartHealth(part, false).Current;
+            if (MinDamageOn) return kills || done >= _cfg.MinDamage;
+            if (LethalOnlyOn) return kills;
+            return done >= 1f;
         }
 
         private struct ZoneArmor { public float Resist, Blunt; }
@@ -246,16 +254,25 @@ namespace Bliss.Features.Aim
             return a.ArmorClass * 10f * Mathf.Max(0f, f);
         }
 
-        private static float Damage(Ammo ammo, ZoneArmor armor)
+        private static float Hit(float dmg, float pen, int pellets, ZoneArmor armor)
         {
-            int pellets = Mathf.Max(1, ammo.AmmoTemplate != null ? ammo.AmmoTemplate.ProjectileCount : 1);
-            float dmg = ammo.Damage * (pellets > 1 ? pellets * 0.6f : 1f);
+            dmg *= pellets > 1 ? pellets * 0.6f : 1f;
             if (armor.Resist <= 0f) return dmg;
-            if (ammo.PenetrationPower >= armor.Resist) return dmg * 0.9f;
+            if (pen >= armor.Resist) return dmg * 0.9f;
             return dmg * Mathf.Clamp01(armor.Blunt);
         }
 
-        // Auto shoot
+        private static ArmorCache ArmorFor(Player p, float now)
+        {
+            if (!_armor.TryGetValue(p, out var arm) || now - arm.Time > 0.5f)
+            {
+                arm = new ArmorCache { Time = now };
+                Armor(p, out arm.Head, out arm.Neck, out arm.Chest);
+                if (_armor.Count > 64) _armor.Clear();
+                _armor[p] = arm;
+            }
+            return arm;
+        }
 
         private static bool _pulled;
         private static bool _pullFrame;
@@ -272,8 +289,14 @@ namespace Bliss.Features.Aim
                 var cam = GameCamera.Current;
                 if (target != null && cam != null && target.HealthController != null && target.HealthController.IsAlive)
                 {
-                    want = AimFeature.VisibleCheckOn || AimFeature.Visible(cam.transform.position, AimFeature.SilentBonePos);
-                    if (want && (LethalOnlyOn || MinDamageOn)) want = LethalAt(target, AimFeature.SilentBone);
+                    if (AimFeature.SilentWall) want = true;
+                    else
+                    {
+                        CameraOverride.GamePose(cam, out var eye, out _);
+                        want = AimFeature.VisibleCheckOn || AimFeature.Visible(eye, AimFeature.SilentBonePos);
+                        if (want && (LethalOnlyOn || MinDamageOn))
+                            want = LethalAt(target, Vector3.Distance(eye, AimFeature.SilentBonePos), AimFeature.SilentBone);
+                    }
                 }
             }
 
@@ -317,8 +340,6 @@ namespace Bliss.Features.Aim
             catch { }
         }
 
-        // Anti aim
-
         private struct Saved { public Transform T; public Vector3 Pos; public Quaternion Rot; public Vector3 WrittenPos; public Quaternion WrittenRot; }
         private struct Pose { public Transform T; public Vector3 Pos; public Quaternion Rot; }
         private static readonly List<Saved> _saved = new List<Saved>(128);
@@ -336,6 +357,11 @@ namespace Bliss.Features.Aim
         private static float _spin, _nextFlip, _yaw, _pitch;
         private static bool _flip;
         private static int _anglesFrame = -1;
+
+        public static bool PoseOn => _saved.Count > 0;
+
+        public static bool MovedByPose(Transform t) =>
+            t != null && _saved.Count > 0 && _pelvis != null && t.IsChildOf(_pelvis) && !Kept(t);
 
         private static void PosePrefix(Player __instance)
         {
@@ -580,8 +606,6 @@ namespace Bliss.Features.Aim
             }
         }
 
-        // Frame
-
         public override void Update()
         {
             if (Hotkey.Down(_cfg.AntiAimKey))
@@ -589,9 +613,15 @@ namespace Bliss.Features.Aim
                 _cfg.AntiAim = !_cfg.AntiAim; MenuSystem.MarkDirty();
                 MenuSystem.Toast(_cfg.AntiAim ? "Anti-aim on" : "Anti-aim off");
             }
+            if (Hotkey.Down(_cfg.AutoWallKey))
+            {
+                _cfg.AutoWall = !_cfg.AutoWall; MenuSystem.MarkDirty();
+                MenuSystem.Toast(_cfg.AutoWall ? "Auto-wall on" : "Auto-wall off");
+            }
             _antiAimOn = _cfg.AntiAim && Allowed && (_cfg.Yaw != YawMode.Off || _cfg.Pitch != PitchMode.Off) && !Interacting(GameState.Local);
             AimFeature.SilentFilter = (LethalOnlyOn || MinDamageOn) && Allowed ? Killable : (Func<PlayerState, bool>)null;
             AimFeature.Multipoint = _cfg.Multipoint && Allowed;
+            AimFeature.AutoWall = _cfg.AutoWall && Allowed;
             if (!GameState.InRaid) { _lethal.Clear(); _armor.Clear(); _loggedPins = false; _pelvis = _ribcage = null; _bonesOf = null; _saved.Clear(); _savedSet.Clear(); _skel.Clear(); _still.Clear(); _haveGunRel = false; }
             else if (!_antiAimOn && _saved.Count > 0) PutBack(false);
 
@@ -619,22 +649,21 @@ namespace Bliss.Features.Aim
             if (LethalOnlyOn) into.Add("lethal only");
             if (MinDamageOn) into.Add("min damage " + Mathf.RoundToInt(_cfg.MinDamage));
             if (_cfg.Multipoint && AimFeature.SilentAimOn) into.Add("multipoint");
+            if (_cfg.AutoWall && AimFeature.SilentAimOn) into.Add("auto-wall");
             if (_cfg.BodyAimLethal) into.Add("lethal body aim");
             if (_antiAimOn) into.Add("anti-aim");
         }
-
-        // Menu
 
         public override void DrawMenu(Ui ui)
         {
             if (GameState.HumansPresent && !GameState.CombatAllowed)
             {
                 ui.Warning();
-                ui.Tip("Other people are in this raid. Bliss is single-player only, so rage stays off.");
+                ui.Tip("Other people are in this raid so rage stays off");
                 ui.Label("Paused: other players present");
             }
             AimFeature.DrawSilentAim(ui);
-            ui.Tip("Silent aim picks targets inside a wider FOV of its own\n(the aimbot keeps the Aim section's). 120 = all around you");
+            ui.Tip("A wider FOV for silent aim only (120 = all around)");
             ui.Toggle("Silent aim FOV", ref _cfg.SilentFovOn);
             using (ui.Disabled(!_cfg.SilentFovOn))
             {
@@ -644,31 +673,35 @@ namespace Bliss.Features.Aim
             }
 
             ui.Separator();
-            ui.Tip("Fires whenever silent aim has a target in sight.\nSingle/semi are pulled again as fast as the gun allows");
+            ui.Tip("Fires whenever silent aim has a target");
             ui.Toggle("Auto shoot", ref _cfg.AutoShoot);
             using (ui.Disabled(!_cfg.AutoShoot))
             {
                 ui.Enum("Auto shoot mode", ref _cfg.AutoShootMode);
                 using (ui.Disabled(_cfg.AutoShootMode != ShootMode.Hold)) ui.Keybind("Auto shoot key", ref _cfg.AutoShootKey);
             }
-            ui.Tip("Aims at the head, neck or thorax where this round kills\n(damage vs. armor and health left), when there is one");
+            ui.Tip("Aim where this round kills (head, neck or thorax)");
             ui.Toggle("Lethal shot", ref _cfg.LethalShot);
             using (ui.Disabled(_cfg.MinDamageOverride))
             {
                 ui.Tip(_cfg.MinDamageOverride ? "Off while Min damage override is on"
-                    : "Silent aim only takes players this round can kill,\nand auto shoot only fires when the shot kills.\nArmored bosses and guards are left alone until hurt");
+                    : "Only target players this round can kill");
                 ui.Toggle("Lethal only", ref _cfg.LethalOnly);
             }
-            ui.Tip("Silent aim only takes players this round kills or hurts by\nat least the amount below (after armor), aimed at a kill if there\nis one, else where it hurts most; auto shoot only fires on those.\nFor armored bosses and guards. Lethal only is off while this is on");
+            ui.Tip("Only target players this round hurts by at least Min damage");
             ui.Toggle("Min damage override", ref _cfg.MinDamageOverride);
             using (ui.Disabled(!_cfg.MinDamageOverride)) ui.Slider("Min damage", ref _cfg.MinDamage, 1f, 150f, 0, " HP");
-            ui.Tip("When a thorax hit kills, aim at the thorax\n(a bigger target than the head)");
+            ui.Tip("Aim at the thorax when a thorax hit kills");
             ui.Toggle("Body aim when lethal", ref _cfg.BodyAimLethal);
-            ui.Tip("When every bone is blocked, tries points around them:\nhead and shoulder edges, arms, legs, hands, feet.\nHits targets with only a sliver showing (needs the visible check)");
+            ui.Tip("Aim at edges and limbs when every bone is covered");
             ui.Toggle("Multipoint", ref _cfg.Multipoint);
+            ui.Tip(AimFeature.VisibleCheckOn
+                ? "Shoot through cover your round can pen (follows min damage)"
+                : "Needs the visible check in the Aim section");
+            using (ui.Disabled(!AimFeature.VisibleCheckOn)) ui.Toggle("Auto-wall", ref _cfg.AutoWall, ref _cfg.AutoWallKey);
 
             ui.Separator();
-            ui.Tip("Turns your body and its hitboxes away from where you look;\nyour body holds a still pose. Your view and aim stay. Shown in\nthird person; in first person only the hitboxes turn");
+            ui.Tip("Turns your body and hitboxes away from where you look");
             ui.Toggle("Anti-aim", ref _cfg.AntiAim, ref _cfg.AntiAimKey);
             using (ui.Disabled(!_cfg.AntiAim))
             {

@@ -243,7 +243,7 @@ namespace Bliss.Features.Fun
             ui.Toggle("Kill effects", ref _cfg.Enabled, ref _cfg.Key);
             ui.Tip("Off: only your kills");
             ui.Toggle("Every death", ref _cfg.EveryDeath);
-            ui.Tip("Burst: sparks that fall and bounce\nRing: a ring of light spreading out\nSpirit: lights drifting up from the body");
+            ui.Tip("Burst: sparks\nRing: a spreading ring\nSpirit: lights drifting up");
             ui.MultiSelect("Looks", ref _cfg.Looks, LookNames);
             ui.Tip("Use the menu's accent colour");
             ui.Toggle("Menu colour", ref _cfg.MenuColor);

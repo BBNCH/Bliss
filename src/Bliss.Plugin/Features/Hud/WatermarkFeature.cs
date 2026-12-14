@@ -34,6 +34,8 @@ namespace Bliss.Features.Hud
         public override int MenuOrder => 0;
 
         internal static float BottomFromTop { get; private set; }
+        internal static float TextSize => _cfg.Size;
+        internal static Color TextColor => _cfg.Color;
 
         private static readonly Dictionary<string, string> MapNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
@@ -175,7 +177,7 @@ namespace Bliss.Features.Hud
 
         public override void DrawMenu(Ui ui)
         {
-            ui.Tip("Top left: build, FPS, map; in a raid also bot counts\nand the value of what you carry");
+            ui.Tip("Top left: build, FPS, map, bot counts and your gear value");
             ui.Toggle("Watermark", ref _cfg.Enabled, ref _cfg.Key);
             using (ui.Disabled(!_cfg.Enabled))
             {

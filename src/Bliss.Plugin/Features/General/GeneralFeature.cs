@@ -350,13 +350,13 @@ namespace Bliss.Features.General
 
         public override void DrawMenu(Ui ui)
         {
-            ui.Tip("Keeps your weapon steady: no breathing sway, hand shake,\narm swing when you look around, or dip when you jump");
+            ui.Tip("No weapon sway, shake or swing");
             ui.Toggle("No sway", ref _cfg.NoSway, ref _cfg.NoSwayKey);
-            ui.Tip("Removes the camera bob and the weapon bob when you walk and run");
+            ui.Tip("No camera or weapon bob");
             ui.Toggle("No head bob", ref _cfg.NoHeadBob);
 
             ui.Separator();
-            ui.Tip("Your field of view in raids, beyond the game's 50-75.\nAiming and sprinting keep the game's zoom; scopes are unchanged");
+            ui.Tip("Field of view in raids beyond the game's 50 to 75");
             ui.Toggle("Override FOV", ref _cfg.OverrideFov, ref _cfg.FovKey);
             using (ui.Disabled(!_cfg.OverrideFov)) ui.Slider("FOV", ref _cfg.Fov, 50f, 120f, 0, "°");
 
@@ -373,9 +373,9 @@ namespace Bliss.Features.General
                 ui.Slider("Thickness", ref _cfg.Thickness, 1f, 6f, 0, "px");
                 ui.ColorPicker("Color", ref _cfg.Color);
                 ui.Toggle("Outline", ref _cfg.Outline);
-                ui.Tip("Hide it while aiming down sights (the sight has its own)");
+                ui.Tip("Hide it while aiming down sights");
                 ui.Toggle("Hide when aiming", ref _cfg.HideWhenAiming);
-                ui.Tip("Put it where your barrel points instead of the screen center");
+                ui.Tip("Follow where your barrel points");
                 ui.Toggle("Follow barrel", ref _cfg.FollowBarrel);
             }
         }

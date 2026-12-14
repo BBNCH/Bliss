@@ -6,7 +6,7 @@ using HarmonyLib;
 
 namespace Bliss.Core
 {
-    [BepInPlugin(Guid, "Bliss", "0.7.0")]
+    [BepInPlugin(Guid, "Bliss", "0.8.0")]
     [BepInDependency(SptCore, BepInDependency.DependencyFlags.HardDependency)]
     [BepInDependency(SptSinglePlayer, BepInDependency.DependencyFlags.HardDependency)]
     [BepInDependency(FikaCore, BepInDependency.DependencyFlags.SoftDependency)]

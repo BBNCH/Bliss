@@ -341,31 +341,31 @@ namespace Bliss.Features.Movement
         {
             ui.Warning();
             ui.Tip(_cfg.Method == SpeedMethod.Teleport
-                ? "While it's on, each press of the bind moves you\nforward the distance below, stopping short of walls"
-                : "Moves you faster (walking, running and in the air)");
+                ? "Each press moves you forward the distance below"
+                : "Move faster");
             ui.Toggle("Speed hack", ref _cfg.SpeedHack, ref _cfg.SpeedKey);
             using (ui.Disabled(!_cfg.SpeedHack))
             {
-                ui.Tip("Speed: you move faster.\nTeleport: the bind moves you forward (it no longer switches it off)");
+                ui.Tip("Speed moves you faster, Teleport steps you forward");
                 ui.Enum("Method", ref _cfg.Method);
                 if (_cfg.Method == SpeedMethod.Teleport) ui.Slider("Teleport distance", ref _cfg.TeleportDistance, 1f, 10f, 1, "m");
                 else ui.Slider("Speed", ref _cfg.Speed, 1f, 4f, 1, "x");
             }
-            ui.Tip("Jump higher (pairs well with no fall damage)");
+            ui.Tip("Jump higher");
             ui.Toggle("High jump", ref _cfg.HighJump, ref _cfg.JumpKey);
             using (ui.Disabled(!_cfg.HighJump)) ui.Slider("Jump height", ref _cfg.Jump, 1f, 6f, 1, "x");
 
             ui.Separator();
-            ui.Tip("Stamina, arm stamina and breath stay full: no fatigue");
+            ui.Tip("Stamina and breath stay full");
             ui.Toggle("Infinite stamina", ref _cfg.InfiniteStamina);
             ui.Tip("Carry anything without being overweight");
             ui.Toggle("No weight", ref _cfg.NoWeight);
             ui.Tip("Start, stop and turn as if you carried nothing");
             ui.Toggle("No inertia", ref _cfg.NoInertia);
-            ui.Tip("Injuries, aiming, slopes, swamps, getting shot, armor\nand landings don't slow you down");
+            ui.Tip("Nothing slows you down");
             ui.Toggle("No slowdown", ref _cfg.NoSlowdown);
             ui.Toggle("No fall damage", ref _cfg.NoFallDamage);
-            ui.Tip("Your steps, sprints, jumps and gear rustle make no sound and raise\nno noise, so bots (and hearing mods like SAIN) can't hear you move");
+            ui.Tip("Bots can't hear you move");
             ui.Toggle("Silent steps", ref _cfg.SilentSteps, ref _cfg.SilentKey);
         }
     }

@@ -196,14 +196,14 @@ namespace Bliss.Features.Loot
         public override void DrawMenu(Ui ui)
         {
             ui.Separator();
-            ui.Tip("Checking a magazine from the inventory finishes at once");
+            ui.Tip("Magazine checks finish at once");
             ui.Toggle("Quick magazine check", ref _cfg.QuickMagCheck);
-            ui.Tip("Your character opens containers faster (the animation\nbefore the search)");
+            ui.Tip("Open containers faster");
             ui.Toggle("Quick container opening", ref _cfg.QuickOpen);
             using (ui.Disabled(!_cfg.QuickOpen)) ui.Slider("Opening speed", ref _cfg.OpenSpeed, 1.5f, 6f, 1, "x");
-            ui.Tip("Your own dogtag shows in your inventory (next to the special\nslots) and can be taken out, dropped or discarded in raid.\nReopen the inventory after turning it on");
+            ui.Tip("Your own dogtag shows in your inventory (reopen it after)");
             ui.Toggle("Allow throwing your dogtag", ref _cfg.ThrowDogtag);
-            ui.Tip("Out of raid: the right-click menu in the stash offers\nDiscard again (the item is deleted for good)");
+            ui.Tip("Discard in the stash again (deletes the item for good)");
             ui.Toggle("Discard items from stash", ref _cfg.StashDiscard);
         }
     }

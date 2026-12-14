@@ -737,7 +737,7 @@ namespace Bliss.Features.World
             }
 
             int pick = Array.IndexOf(_lookItems, _lookName);
-            ui.Tip("Sky, fog, weather, time, lightning, particles and screen filter\nin one go. The first ones are built in; save your own below");
+            ui.Tip("Sky, fog, weather and more in one go (save your own below)");
             if (ui.Dropdown("Look", ref pick, _lookItems) && pick >= 0)
             {
                 string name = _lookItems[pick];
@@ -799,17 +799,17 @@ namespace Bliss.Features.World
             ui.Label("Atmosphere");
             LookRows(ui);
 
-            ui.Tip("Holds the sky at a time of your choosing (only for you)");
+            ui.Tip("Holds the sky at a time you choose");
             ui.Toggle("Time of day", ref _cfg.TimeLock, ref _cfg.TimeKey);
             using (ui.Disabled(!_cfg.TimeLock))
             {
                 ui.Slider("Hour", ref _cfg.Hour, 0f, 24f, 1, "h");
-                ui.Tip("Runs the day from the hour above: game hours per real minute.\n0 holds the hour. 24 = a whole day every minute");
+                ui.Tip("Game hours per real minute (0 holds the hour)");
                 ui.Slider("Time speed", ref _cfg.TimeSpeed, 0f, 60f, 1, " h/min");
             }
 
             ui.Separator();
-            ui.Tip("Your own weather. Parts left unticked follow the raid's");
+            ui.Tip("Your own weather (unticked parts follow the raid)");
             ui.Toggle("Weather", ref _cfg.Weather, ref _cfg.WeatherKey);
             using (ui.Disabled(!_cfg.Weather))
             {
@@ -831,7 +831,7 @@ namespace Bliss.Features.World
             }
 
             ui.Separator();
-            ui.Tip("Lightning strikes on their own every so often: a flash,\nthe sky lit toward it, a bolt in the distance and thunder");
+            ui.Tip("Lightning strikes every so often");
             ui.Toggle("Lightning storm", ref _cfg.Storm);
             using (ui.Disabled(!_cfg.Storm))
             {
@@ -844,18 +844,18 @@ namespace Bliss.Features.World
             ui.Toggle("Bolts", ref _cfg.Bolts);
             ui.ColorPicker("Lightning color", ref _cfg.BoltColor);
             ui.Slider("Flash strength", ref _cfg.FlashStrength, 0f, 200f, 0, "%");
-            ui.Tip("If the game has no thunder sound loaded, lightning stays silent");
+            ui.Tip("Silent if the game has no thunder sound loaded");
             ui.Slider("Thunder volume", ref _cfg.Thunder, 0f, 100f, 0, "%");
 
             ui.Separator();
-            ui.Tip("Snow on the ground and trees, and rain falls as snow:\nthe game's winter season, switched on mid-raid (experimental).\nTakes a moment to load. For falling snow in any weather, use Snow particles");
+            ui.Tip("Winter: snow on the ground and trees (experimental)");
             ui.Toggle("Winter", ref _cfg.Winter);
 
             ui.Separator();
             TintRows(ui, "Sky color", _cfg.Sky, "Tints the sky, day and night");
             using (ui.Disabled(!_cfg.Sky.On))
             {
-                ui.Tip("A glow of the sky color on the sky itself, toward the horizon.\nAt night the sky is near black, so this is what shows the color.\n0 = only the hue change");
+                ui.Tip("Sky color glow toward the horizon (0 = hue only)");
                 ui.Slider("Sky glow", ref _cfg.SkyGlow, 0f, 100f, 0, "");
             }
             TintRows(ui, "Cloud color", _cfg.CloudTint, null);
@@ -868,26 +868,26 @@ namespace Bliss.Features.World
 
             ui.Separator();
             TintRows(ui, "Fog color", _cfg.FogTint, "Tints the distance haze and fog");
-            ui.Tip("Thickness of the distance haze and fog, on top of the weather's fog");
+            ui.Tip("Extra haze and fog on top of the weather");
             ui.Slider("Fog thickness", ref _cfg.FogDensity, 0f, 300f, 0, "%");
             if (Bliss.Features.Cameras.LightVision.FogHidden && (_cfg.FogTint.On || Mathf.Abs(_cfg.FogDensity - 100f) > 0.5f))
             {
                 ui.Warning();
                 ui.Label("Thermal vision's No fog is hiding the fog");
             }
-            ui.Tip("Our own fog in the fog color, by distance: shows whatever the\nweather's fog is (even with fog at 0), day or night");
+            ui.Tip("Fog in the fog color, day or night");
             ui.Toggle("Colored fog", ref _cfg.OwnFog);
             using (ui.Disabled(!_cfg.OwnFog))
             {
-                ui.Tip("How far until the fog is about two thirds thick");
+                ui.Tip("How far until the fog is mostly thick");
                 ui.Slider("Fog distance", ref _cfg.OwnFogDistance, 10f, 1000f, 0, " m");
                 ui.Tip("Clear air around you before the fog starts");
                 ui.Slider("Fog start", ref _cfg.OwnFogStart, 0f, 100f, 0, " m");
                 ui.Slider("Fog opacity", ref _cfg.OwnFogOpacity, 5f, 100f, 0, "%");
-                ui.Tip("How bright the fog is where the scene is dark (night)");
+                ui.Tip("Fog brightness at night");
                 ui.Slider("Fog glow", ref _cfg.OwnFogGlow, 0f, 100f, 0, "");
             }
-            ui.Tip("Level colors and 100% everywhere: back to the raid's own look");
+            ui.Tip("Back to the raid's own look");
             if (ui.Button("Reset sky and fog"))
             {
                 _cfg.Sky.On = _cfg.CloudTint.On = _cfg.Light.On = _cfg.Ambient.On = _cfg.FogTint.On = _cfg.OwnFog = false;

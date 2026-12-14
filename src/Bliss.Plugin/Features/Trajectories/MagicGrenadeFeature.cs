@@ -566,7 +566,7 @@ namespace Bliss.Features.Trajectories
         {
             ui.Separator();
             ui.Warning();
-            ui.Tip("Your throws land on the enemy nearest your crosshair.\nLobs over cover when a straight throw is blocked");
+            ui.Tip("Throws land on the enemy nearest your crosshair");
             ui.Toggle("Magic grenade", ref _cfg.Enabled, ref _cfg.Key);
             using (ui.Disabled(!_cfg.Enabled))
             {
@@ -575,17 +575,17 @@ namespace Bliss.Features.Trajectories
                 ui.Slider("Max distance", ref _cfg.MaxDistance, 10f, 150f, 0, "m");
                 ui.Tip("Only pick enemies you can see");
                 ui.Toggle("Visible only", ref _cfg.VisibleOnly);
-                ui.Tip("Aim where a moving target will be when the grenade lands");
+                ui.Tip("Lead moving targets");
                 ui.Toggle("Lead moving targets", ref _cfg.Lead);
-                ui.Tip("Keeps steering the grenade to the target in flight,\neven after it bounces off something or the target moves");
+                ui.Tip("Keeps steering the grenade in flight");
                 ui.Toggle("Track in flight", ref _cfg.Track);
                 using (ui.Disabled(!_cfg.Track)) ui.Slider("Tracking strength", ref _cfg.TrackStrength, 0f, 100f, 0, "%");
-                ui.Tip("When your magic grenade goes off, every fragment flies at the target");
+                ui.Tip("Every fragment flies at the target");
                 ui.Toggle("Fragments hit target", ref _cfg.Fragments);
-                ui.Tip("The flattest and steepest throws it may use.\nIt starts flat and goes steeper when cover is in the way");
+                ui.Tip("Flattest and steepest throws it may use");
                 ui.Slider("Lowest angle", ref _cfg.MinAngle, 0f, 60f, 0, "°");
                 ui.Slider("Highest angle", ref _cfg.MaxAngle, 20f, 85f, 0, "°");
-                ui.Tip("Draw the magic arc and a ring where it lands\n(instead of the normal throw line)");
+                ui.Tip("Draw the magic arc and where it lands");
                 ui.Toggle("Show arc", ref _cfg.ShowArc);
                 using (ui.Disabled(!_cfg.ShowArc)) ui.ColorPicker("Arc color", ref _cfg.ArcColor);
             }

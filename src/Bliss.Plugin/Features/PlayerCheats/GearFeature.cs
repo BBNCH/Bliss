@@ -229,15 +229,15 @@ namespace Bliss.Features.PlayerCheats
         public override void DrawMenu(Ui ui)
         {
             ui.Separator();
-            ui.Tip("Meds, food, drinks and stims work as usual\nbut keep their uses (single-use ones stay too)");
+            ui.Tip("Meds, food and stims keep their uses");
             ui.Toggle("Infinite item uses", ref _cfg.InfiniteUses, ref _cfg.InfiniteUsesKey);
             using (ui.Disabled(!_cfg.InfiniteUses))
             {
-                ui.Tip("Keys and keycards don't lose uses either");
+                ui.Tip("Keys and keycards keep their uses");
                 ui.Toggle("Keys too", ref _cfg.InfiniteKeys);
             }
             ui.Keybind("Repair key", ref _cfg.RepairKey);
-            ui.Tip("Everything you're wearing or holding back to new: armor, plates,\nhelmet parts, weapons. Max durability too (no red bar)");
+            ui.Tip("Your armor and weapons back to new");
             if (ui.Button("Repair equipped gear")) Repair();
         }
     }

@@ -133,11 +133,11 @@ namespace Bliss.Features.Hud
         public override void DrawMenu(Ui ui)
         {
             ui.Separator();
-            ui.Tip("Lists what's switched on, at the top right of the screen");
+            ui.Tip("Top right: what's switched on");
             ui.Toggle("Feature list", ref _cfg.Enabled, ref _cfg.Key);
             using (ui.Disabled(!_cfg.Enabled))
             {
-                ui.Tip("Short folds related features into one line each (weapon mods,\nmovement mods, ...); Full lists every feature with its value");
+                ui.Tip("Short groups related features, Full lists each one");
                 int d = (int)_cfg.Detail;
                 if (ui.Dropdown("List detail", ref d, DetailNames)) _cfg.Detail = (Detail)d;
                 ui.Slider("List text size", ref _cfg.Size, 9f, 18f, 0, "px");

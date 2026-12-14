@@ -84,7 +84,7 @@ namespace Bliss.Features.Cameras
             using (ui.Disabled(!_cfg.Enabled))
             {
                 ui.Slider("Zoom FOV", ref _cfg.Fov, 5f, 60f, 0, "°");
-                ui.Tip("Slows mouse look while zoomed, so aiming feels the same");
+                ui.Tip("Slower mouse look while zoomed");
                 ui.Toggle("Slow mouse while zoomed", ref _cfg.SlowMouse);
             }
         }

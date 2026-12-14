@@ -98,7 +98,7 @@ namespace Bliss.Features.Cameras
         public override void DrawMenu(Ui ui)
         {
             ui.Separator();
-            ui.Tip("Puts the camera behind your shoulder; you keep playing normally");
+            ui.Tip("Camera behind your shoulder");
             ui.Toggle("Third person", ref _cfg.Enabled, ref _cfg.Key);
             using (ui.Disabled(!_cfg.Enabled))
             {

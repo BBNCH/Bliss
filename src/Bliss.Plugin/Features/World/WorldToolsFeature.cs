@@ -445,29 +445,29 @@ namespace Bliss.Features.World
         public override void DrawMenu(Ui ui)
         {
             ui.Separator();
-            ui.Tip("Lights up whatever you look at, day or night, indoors or out");
+            ui.Tip("Lights up whatever you look at");
             ui.Toggle("Fullbright", ref _cfg.Fullbright, ref _cfg.FullbrightKey);
             using (ui.Disabled(!_cfg.Fullbright))
             {
                 ui.Slider("Brightness", ref _cfg.Brightness, 10f, 100f, 0, "%");
-                ui.Tip("Raises the sky's ambient light as well (night maps)");
+                ui.Tip("Brighter sky light too (night maps)");
                 ui.Slider("Ambient boost", ref _cfg.Ambient, 0f, 100f, 0, "%");
             }
 
             ui.Separator();
-            ui.Tip("Locked doors (keys and keycards) unlock as you walk up to them");
+            ui.Tip("Locked doors unlock as you walk up");
             ui.Toggle("Unlock doors", ref _cfg.UnlockDoors, ref _cfg.DoorsKey);
-            ui.Tip("Closed doors open as you walk up to them");
+            ui.Tip("Doors open as you walk up");
             ui.Toggle("Auto open doors", ref _cfg.AutoOpen);
             using (ui.Disabled(!_cfg.UnlockDoors && !_cfg.AutoOpen)) ui.Slider("Door range", ref _cfg.DoorRange, 1f, 5f, 1, " m");
-            ui.Tip("Turns on every switch on the map: power, exfil and alarm switches");
+            ui.Tip("Turns on every switch on the map");
             if (ui.Button("Enable switches")) StartSwitches();
 
             ui.Separator();
-            ui.Tip("On a mounted gun: turn all the way around and walk with WASD,\nthe gun and its tripod come along");
+            ui.Tip("Turn fully and walk with mounted guns");
             ui.Toggle("Unmount stationary weapons", ref _cfg.Stationary);
             using (ui.Disabled(!_cfg.Stationary)) ui.Slider("Walk speed", ref _cfg.StationarySpeed, 0.5f, 4f, 1, " m/s");
-            ui.Tip("The menus stop quitting the game after a while without input");
+            ui.Tip("Menus no longer quit after idling");
             ui.Toggle("Disable AFK timer", ref _cfg.NoAfk);
         }
     }

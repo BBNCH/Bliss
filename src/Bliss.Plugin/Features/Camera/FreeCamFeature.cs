@@ -128,11 +128,11 @@ namespace Bliss.Features.Cameras
         public override void DrawMenu(Ui ui)
         {
             ui.Separator();
-            ui.Tip("Fly the camera: WASD, Space / C up and down,\nShift fast, Alt slow, mouse wheel for speed");
+            ui.Tip("Fly the camera: WASD, Space and C, Shift fast, Alt slow");
             ui.Keybind("Free-cam key", ref _cfg.Key);
             ui.Slider("Free-cam speed", ref _cfg.Speed, 0.5f, 100f, 1, " m/s");
             ui.Slider("Mouse sensitivity", ref _cfg.Sensitivity, 0.2f, 10f, 1, "");
-            ui.Tip("Shows your full character (head and torso) while flying");
+            ui.Tip("Show your full character while flying");
             ui.Toggle("Show own body", ref _cfg.ShowBody);
             if (ui.Button(_active ? "Stop free-cam" : "Start free-cam")) { if (_active) Stop(); else Start(); }
         }

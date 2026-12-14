@@ -96,7 +96,7 @@ namespace Bliss.Features.Trajectories
         public override void DrawMenu(Ui ui)
         {
             ui.Separator();
-            ui.Tip("The real path of each bullet, drop and ricochets included");
+            ui.Tip("The real path of each bullet");
             ui.Toggle("Bullet tracers", ref _cfg.Enabled, ref _cfg.Key);
             using (ui.Disabled(!_cfg.Enabled))
             {
@@ -105,7 +105,7 @@ namespace Bliss.Features.Trajectories
                 ui.Toggle("Match self chams", ref _cfg.MatchChams);
                 using (ui.Disabled(_cfg.MatchChams)) ui.ColorPicker("Tracer color", ref _cfg.Color);
                 using (ui.Disabled(_cfg.Shots != Whose.Everyone)) ui.ColorPicker("Others' color", ref _cfg.OthersColor);
-                ui.Tip("Also draw the bounces and the bits that go on after penetrating");
+                ui.Tip("Also draw ricochets and penetrations");
                 ui.Toggle("Ricochets", ref _cfg.Ricochets);
                 ui.Tip("How long a tracer stays after the bullet stops");
                 ui.Slider("Tracer time", ref _cfg.Time, 0.5f, 10f, 1, "s");
