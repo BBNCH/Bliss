@@ -76,7 +76,7 @@ namespace Bliss.Menu
             if (Hotkey.Down(_cfg.PanicKey))
             {
                 Game.GameState.Panic = !Game.GameState.Panic;
-                Log.Info(Game.GameState.Panic ? "Panic key: Bliss hidden" : "Panic key: Bliss back");
+                Log.Detail(Game.GameState.Panic ? "Panic key: Bliss hidden" : "Panic key: Bliss back");
                 MenuSystem.Toast(Game.GameState.Panic ? "Hidden: combat and visuals off (panic key again to bring back)" : "Bliss is back");
             }
             MenuSystem.KeepCursorFree();

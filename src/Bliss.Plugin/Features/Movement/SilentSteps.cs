@@ -16,6 +16,7 @@ namespace Bliss.Features.Movement
         public static Func<bool> On = () => false;
 
         private static readonly List<KeyValuePair<MethodInfo, MethodInfo>> _gates = new List<KeyValuePair<MethodInfo, MethodInfo>>();
+        private static readonly HashSet<string> _logged = new HashSet<string>();
 
         private static Action<Player> _playStep;
         private static Action<Player, float, bool> _gear;
@@ -147,7 +148,7 @@ namespace Bliss.Features.Movement
             }
             string where = (original.DeclaringType?.Name ?? "?") + "." + original.Name;
             if (n == 0) Log.Warn("Silent steps: no step calls found in " + where);
-            else Log.Info($"Silent steps: gated {n} call(s) in {where}");
+            else if (_logged.Add(where)) Log.Detail($"Silent steps: gated {n} call(s) in {where}");
         }
     }
 }

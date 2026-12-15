@@ -64,12 +64,7 @@ namespace Bliss.Features.Fun
 
         public override void Update()
         {
-            if (Hotkey.Down(_cfg.Key))
-            {
-                _cfg.Enabled = !_cfg.Enabled;
-                MenuSystem.MarkDirty();
-                MenuSystem.Toast(_cfg.Enabled ? "Kill effects on" : "Kill effects off");
-            }
+            Hotkey.Toggle(_cfg.Key, ref _cfg.Enabled, "Kill effects");
             if (_queue.Count == 0) return;
             try
             {

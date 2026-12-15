@@ -56,7 +56,7 @@ namespace Bliss.Render
                 var lens = _sight.LensRenderer;
                 var mat = lens != null ? lens.sharedMaterial : null;
                 var tex = Optic.targetTexture;
-                Core.Log.Info($"Scope '{_sight.name}': scope cam fov {Optic.fieldOfView:0.##} target {(tex != null ? tex.width + "x" + tex.height : "screen")}, " +
+                Core.Log.Detail($"Scope '{_sight.name}': scope cam fov {Optic.fieldOfView:0.##} target {(tex != null ? tex.width + "x" + tex.height : "screen")}, " +
                               $"main fov {(Current != null ? Current.fieldOfView : 0f):0.##}, lens '{(lens != null ? lens.name : "-")}' " +
                               $"bounds {(lens != null ? lens.localBounds.size.ToString("F3") : "-")} shader '{(mat != null ? mat.shader.name : "-")}' " +
                               $"tex {(mat != null ? string.Join(",", mat.GetTexturePropertyNames()) : "-")}");

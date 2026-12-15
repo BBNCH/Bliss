@@ -62,7 +62,7 @@ namespace Bliss.Features.Loot
                     postfix: nameof(IsActivePostfix));
             }
             else Log.Error("Inventory tools: ItemContextInteractionsSwitcher not found; discard from stash off");
-            Log.Info($"Inventory tools: {n} methods patched");
+            Log.Detail($"Inventory tools: {n} methods patched");
         }
 
         private static int Patch(MethodBase m, string name, string prefix = null, string postfix = null)

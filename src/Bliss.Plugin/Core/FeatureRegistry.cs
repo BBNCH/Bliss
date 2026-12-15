@@ -39,7 +39,7 @@ namespace Bliss.Core
                 int phase = t.GetCustomAttribute<PhaseAttribute>()?.Number ?? int.MaxValue;
                 if (phase > Phase.Current)
                 {
-                    Log.Info($"  skip  {t.Name} (phase {phase})");
+                    Log.Detail($"  skip  {t.Name} (phase {phase})");
                     continue;
                 }
                 try
@@ -59,8 +59,9 @@ namespace Bliss.Core
                 Run(e, "init", f => f.Init());
                 Log.Problem = null;
                 if (e.ConsecutiveErrors > before) e.Faulted = true;
-                Log.Info($"  load  {e.Feature.Id} (phase {e.Phase})" +
-                         (e.Faulted ? " FAILED, off" : e.StartProblems > 0 ? $" with {e.StartProblems} problem(s)" : ""));
+                string note = e.Faulted ? " FAILED, off" : e.StartProblems > 0 ? $" with {e.StartProblems} problem(s)" : "";
+                if (note.Length > 0) Log.Info($"  load  {e.Feature.Id} (phase {e.Phase}){note}");
+                else Log.Detail($"  load  {e.Feature.Id} (phase {e.Phase})");
             }
         }
 

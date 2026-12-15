@@ -38,7 +38,7 @@ namespace Bliss.Features.Loot
                         return;
                     }
                     _flea = result.Value;
-                    Log.Info($"Loot: {_flea.Count} flea prices");
+                    Log.Detail($"Loot: {_flea.Count} flea prices");
                 });
             }
             catch (Exception ex) { _pending = false; Log.ErrorOnce("loot.prices", ex); }

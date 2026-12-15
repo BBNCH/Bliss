@@ -17,7 +17,7 @@ namespace Bliss.Features.Esp
     [Phase(4)]
     public sealed class ChamsFeature : Feature
     {
-        public enum Style { Hologram, Glossy, Phantom, Flat }
+        public enum Style { Hologram, Glossy, Phantom, Solid }
 
         public sealed class Group
         {
@@ -33,7 +33,7 @@ namespace Bliss.Features.Esp
 
         public sealed class Config
         {
-            public bool Master = true;
+            public bool Master;
             public KeyCode ToggleKey = KeyCode.None;
             public float MaxDistance = 300f;
             public Group Self = new Group { Enabled = true, Color = Hex.Parse("#E6CCF5"), ThroughWalls = false };
@@ -286,7 +286,7 @@ namespace Bliss.Features.Esp
                 cmd.DrawMesh(FullScreenQuad(), Matrix4x4.identity, _compositeScaled, 0, 2);
                 cmd.SetViewProjectionMatrices(cam.worldToCameraMatrix, cam.projectionMatrix);
                 cmd.SetViewport(cam.pixelRect);
-                if (!_loggedScaled) { _loggedScaled = true; Log.Info($"Chams: camera renders scaled ({rect.width:0.###} x {rect.height:0.###}, DLSS/FSR), drawing at {tw}x{th} over the whole frame"); }
+                if (!_loggedScaled) { _loggedScaled = true; Log.Detail($"Chams: camera renders scaled ({rect.width:0.###} x {rect.height:0.###}, DLSS/FSR), drawing at {tw}x{th} over the whole frame"); }
             }
             else
             {
@@ -354,7 +354,7 @@ namespace Bliss.Features.Esp
             optic.RemoveCommandBuffers(_opticEvent);
             optic.AddCommandBuffer(_opticEvent, _cmdOptic);
             foreach (var b in existing) if (b != _cmdOptic) optic.AddCommandBuffer(_opticEvent, b);
-            Log.Info($"Chams attached to scope camera '{optic.name}' at {_opticEvent}");
+            Log.Detail($"Chams attached to scope camera '{optic.name}' at {_opticEvent}");
         }
 
         private static bool Drawable(Renderer r) =>
@@ -569,7 +569,7 @@ namespace Bliss.Features.Esp
             cam.RemoveCommandBuffers(CameraEvent.AfterImageEffects);
             cam.AddCommandBuffer(CameraEvent.AfterImageEffects, _cmd);
             foreach (var b in existing) cam.AddCommandBuffer(CameraEvent.AfterImageEffects, b);
-            Log.Info($"Chams attached to '{cam.name}'");
+            Log.Detail($"Chams attached to '{cam.name}'");
         }
 
         private static readonly int ID_MainTex = Shader.PropertyToID("_MainTex");
@@ -638,7 +638,14 @@ namespace Bliss.Features.Esp
             switch (g.Style)
             {
                 default:
-                    fill = Deep(c, 0.05f, g.Opacity); hfill = Deep(h, 0.14f, Mathf.Min(1f, g.Opacity + 0.05f));
+                    float a = Covered(g.Opacity, 0.8f);
+                    fill = Deep(c, 0.05f, a); hfill = Deep(h, 0.14f, Mathf.Min(1f, a + 0.05f));
+                    power = 1.8f; strength = 1f; rimScale = 0.65f; rimSat = 2.2f;
+                    detail = 0.08f; shade = 0.2f; bump = 0.35f; rimBump = 0.3f;
+                    break;
+                case Style.Solid:
+                    float sa = Covered(g.Opacity, 0.3f);
+                    fill = Deep(c, 0.07f, sa); hfill = Deep(h, 0.14f, Mathf.Min(1f, sa + 0.05f));
                     power = 1.8f; strength = 1f; rimScale = 0.65f; rimSat = 2.2f;
                     detail = 0.08f; shade = 0.2f; bump = 0.35f; rimBump = 0.3f;
                     break;
@@ -651,10 +658,6 @@ namespace Bliss.Features.Esp
                     fill = Deep(c, 0.09f, g.Opacity * 0.4f); hfill = Deep(h, 0.14f, g.Opacity * 0.45f);
                     power = 1.8f; strength = 1f; rimScale = 0.7f; rimSat = 2.2f;
                     detail = 0.05f; shade = 0.15f; bump = 0.35f; rimBump = 0.3f;
-                    break;
-                case Style.Flat:
-                    fill = Tint(c, 1f, g.Opacity); hfill = Tint(h, 1f, g.Opacity);
-                    power = 2f; strength = 0f; detail = 0f; shade = 0f;
                     break;
             }
 
@@ -676,7 +679,7 @@ namespace Bliss.Features.Esp
             m.SetFloat(ID_RimSat, rimSat);
         }
 
-        private static Color Tint(Color c, float k, float a) => new Color(c.r * k, c.g * k, c.b * k, a);
+        private static float Covered(float opacity, float share) => 1f - (1f - opacity) * share;
 
         private static Color Scaled(Color c, float k) => new Color(c.r * k, c.g * k, c.b * k, c.a);
 
@@ -688,9 +691,9 @@ namespace Bliss.Features.Esp
             return d;
         }
 
-        private static readonly string[] StyleNames = { "Hologram", "Glossy", "Phantom", "Flat" };
+        private static readonly string[] StyleNames = { "Hologram", "Glossy", "Phantom", "Solid" };
         private const string StyleTip =
-            "Hologram: glowing edges\nGlossy: shine and outline\nPhantom: see-through\nFlat: solid color";
+            "Hologram: glowing edges\nGlossy: shine and outline\nPhantom: see-through\nSolid: hologram you can't see through";
 
         public override void DrawMenu(Ui ui)
         {

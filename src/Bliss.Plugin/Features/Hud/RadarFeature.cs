@@ -52,12 +52,7 @@ namespace Bliss.Features.Hud
 
         public override void Update()
         {
-            if (Hotkey.Down(_cfg.Key))
-            {
-                _cfg.Enabled = !_cfg.Enabled;
-                MenuSystem.MarkDirty();
-                MenuSystem.Toast(_cfg.Enabled ? "Radar on" : "Radar off");
-            }
+            Hotkey.Toggle(_cfg.Key, ref _cfg.Enabled, "Radar");
             Drag();
         }
 

@@ -25,7 +25,7 @@ namespace Bliss.Core
                 Log.Error($"{BundleName} failed to load. Was it built with Unity 2022.3.43f1?");
                 return;
             }
-            Log.Info($"Loaded {BundleName}: {string.Join(", ", Bundle.GetAllAssetNames())}");
+            Log.Detail($"Loaded {BundleName}: {string.Join(", ", Bundle.GetAllAssetNames())}");
         }
 
         public static T Get<T>(string name) where T : Object

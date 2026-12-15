@@ -49,7 +49,7 @@ namespace Bliss.Features.Cameras
         public override void Init()
         {
             int patched = Patch(EffectTypes, nameof(EffectPrefix)) + Patch(VisorTypes, nameof(VisorPrefix));
-            Log.Info($"Vision: {patched} screen effects patched");
+            Log.Detail($"Vision: {patched} screen effects patched");
 
             try
             {
@@ -141,8 +141,8 @@ namespace Bliss.Features.Cameras
 
         public override void Update()
         {
-            if (Hotkey.Down(_cfg.ThermalKey)) Flip(ref _cfg.Thermal, "Thermal vision");
-            if (Hotkey.Down(_cfg.NightVisionKey)) Flip(ref _cfg.NightVision, "Night vision");
+            Hotkey.Toggle(_cfg.ThermalKey, ref _cfg.Thermal, "Thermal vision");
+            Hotkey.Toggle(_cfg.NightVisionKey, ref _cfg.NightVision, "Night vision");
 
             bool raid = GameState.InRaid;
             bool allowed = raid && GameState.CombatAllowed;
@@ -157,13 +157,6 @@ namespace Bliss.Features.Cameras
             Thermal(_cfg.Thermal && !light && allowed);
             LightVision.Apply(cam, _cfg.Thermal && light && allowed, _cfg.Brightness / 100f * LightVision.FullIntensity, _cfg.NoFog);
             Night(_cfg.NightVision && !_cfg.Thermal && allowed);
-        }
-
-        private static void Flip(ref bool on, string name)
-        {
-            on = !on;
-            MenuSystem.MarkDirty();
-            MenuSystem.Toast(name + (on ? " on" : " off"));
         }
 
         public override void ListActive(List<string> into)

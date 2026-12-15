@@ -22,7 +22,7 @@ namespace Bliss.Menu
                 MethodInfo target = AccessTools.Method(typeof(InputNodeAbstract), "TranslateInput");
                 if (target == null) { Log.Error("Input block: InputNodeAbstract.TranslateInput not found; menu won't block game input"); return; }
                 Plugin.Harmony.Patch(target, prefix: new HarmonyMethod(typeof(InputBlockPatch), nameof(Prefix)));
-                Log.Info("Input block patch applied");
+                Log.Detail("Input block patch applied");
             }
             catch (Exception ex) { Log.ErrorOnce("input-block.patch", ex); }
         }

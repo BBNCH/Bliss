@@ -62,15 +62,12 @@ namespace Bliss.Features.Hud
         private readonly List<string> _lines = new List<string>(24);
         private readonly HashSet<string> _seenLines = new HashSet<string>();
         private readonly List<Feature> _features = new List<Feature>(32);
+        private List<string> _show;
+        private float _nextNames;
 
         public override void Update()
         {
-            if (Hotkey.Down(_cfg.Key))
-            {
-                _cfg.Enabled = !_cfg.Enabled;
-                MenuSystem.MarkDirty();
-                MenuSystem.Toast(_cfg.Enabled ? "Feature list on" : "Feature list off");
-            }
+            Hotkey.Toggle(_cfg.Key, ref _cfg.Enabled, "Feature list");
         }
 
         public override void Draw2D()
@@ -87,14 +84,20 @@ namespace Bliss.Features.Hud
                 });
             }
 
-            _names.Clear();
-            foreach (var f in _features)
+            float now = Time.unscaledTime;
+            if (_show == null || now >= _nextNames)
             {
-                try { f.ListActive(_names); }
-                catch (Exception ex) { Log.ErrorOnce("featurelist." + f.Id, ex); }
+                _nextNames = now + 0.25f;
+                _names.Clear();
+                foreach (var f in _features)
+                {
+                    try { f.ListActive(_names); }
+                    catch (Exception ex) { Log.ErrorOnce("featurelist." + f.Id, ex); }
+                }
+                _show = _cfg.Detail == Detail.Full ? _names : Shorten(_names);
             }
-            if (_names.Count == 0) return;
-            var lines = _cfg.Detail == Detail.Full ? _names : Shorten(_names);
+            var lines = _show;
+            if (lines.Count == 0) return;
 
             var font = Fonts.For(TextScope.FeatureList, Weight.SemiBold);
             float size = _cfg.Size;

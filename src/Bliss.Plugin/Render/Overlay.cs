@@ -135,7 +135,7 @@ namespace Bliss.Render
                 Canvas.sortingOrder = SortingOrder;
                 ModeName = $"Camera '{cam.name}'";
             }
-            Log.Info($"2D overlay mode {ModeIndex}: {ModeName}");
+            Log.Detail($"2D overlay mode {ModeIndex}: {ModeName}");
         }
 
         public static void DumpState()
@@ -161,7 +161,7 @@ namespace Bliss.Render
             foreach (var cv in Object.FindObjectsOfType<Canvas>().Where(cv => cv.isRootCanvas))
                 sb.AppendLine($"  '{cv.name}' mode {cv.renderMode} camera {(cv.worldCamera != null ? cv.worldCamera.name : "-")} " +
                               $"sort {cv.sortingOrder} layer {cv.gameObject.layer} active {cv.isActiveAndEnabled}");
-            Log.Info(sb.ToString());
+            Log.Detail(sb.ToString());
         }
     }
 

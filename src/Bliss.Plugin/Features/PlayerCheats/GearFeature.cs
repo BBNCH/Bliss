@@ -66,7 +66,7 @@ namespace Bliss.Features.PlayerCheats
             }
             n += Patch(typeof(WorldInteractiveObject), "UnlockOperation", prefix: nameof(UnlockPrefix), finalizer: nameof(UnlockFinalizer));
             n += Patch(typeof(KeycardDoor), "UnlockOperation", prefix: nameof(UnlockPrefix), finalizer: nameof(UnlockFinalizer));
-            Log.Info($"Gear: {n} methods patched");
+            Log.Detail($"Gear: {n} methods patched");
         }
 
         private static int Patch(Type type, string name, string prefix = null, string finalizer = null)
@@ -186,7 +186,7 @@ namespace Bliss.Features.PlayerCheats
             }
             catch (Exception ex) { Log.ErrorOnce("gear.repair", ex); }
             MenuSystem.Toast(items == 0 ? "Gear already at full durability" : $"Repaired {items} item{(items == 1 ? "" : "s")}");
-            Log.Info($"Gear: repaired {items} items");
+            Log.Detail($"Gear: repaired {items} items");
         }
 
         private static void RepairIn(Item item, HashSet<Item> seen, ref int count, int depth)
@@ -211,12 +211,7 @@ namespace Bliss.Features.PlayerCheats
 
         public override void Update()
         {
-            if (Hotkey.Down(_cfg.InfiniteUsesKey))
-            {
-                _cfg.InfiniteUses = !_cfg.InfiniteUses;
-                MenuSystem.MarkDirty();
-                MenuSystem.Toast(_cfg.InfiniteUses ? "Infinite item uses on" : "Infinite item uses off");
-            }
+            Hotkey.Toggle(_cfg.InfiniteUsesKey, ref _cfg.InfiniteUses, "Infinite item uses");
             if (Hotkey.Down(_cfg.RepairKey)) Repair();
             if (!GameState.InRaid && _saved.Count > 0) _saved.Clear();
         }

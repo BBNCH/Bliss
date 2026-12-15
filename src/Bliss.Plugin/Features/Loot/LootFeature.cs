@@ -79,7 +79,7 @@ namespace Bliss.Features.Loot
 
         public override void Update()
         {
-            if (Hotkey.Down(_cfg.Key)) { _cfg.Enabled = !_cfg.Enabled; MenuSystem.MarkDirty(); MenuSystem.Toast(_cfg.Enabled ? "Loot on" : "Loot off"); }
+            Hotkey.Toggle(_cfg.Key, ref _cfg.Enabled, "Loot");
             if (!_cfg.Enabled || !GameState.InRaid) { Reset(null); return; }
             if (!ReferenceEquals(GameState.World, _world)) Reset(GameState.World);
 
@@ -165,7 +165,7 @@ namespace Bliss.Features.Loot
                 _sceneSearches++;
                 foreach (var c in UnityEngine.Object.FindObjectsOfType<LootableContainer>()) added += Add(c);
             }
-            if (added > 0) Log.Info($"Loot: {added} containers ({_containers.Count} total{(listed == 0 ? ", scene search" : "")})");
+            if (added > 0) Log.Detail($"Loot: {added} containers ({_containers.Count} total{(listed == 0 ? ", scene search" : "")})");
         }
 
         private int Add(LootableContainer c)

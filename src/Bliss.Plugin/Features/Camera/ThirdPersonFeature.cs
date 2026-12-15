@@ -40,12 +40,7 @@ namespace Bliss.Features.Cameras
 
         public override void Update()
         {
-            if (Hotkey.Down(_cfg.Key))
-            {
-                _cfg.Enabled = !_cfg.Enabled;
-                MenuSystem.MarkDirty();
-                MenuSystem.Toast(_cfg.Enabled ? "Third person on" : "Third person off");
-            }
+            Hotkey.Toggle(_cfg.Key, ref _cfg.Enabled, "Third person");
         }
 
         public override void ListActive(List<string> into)

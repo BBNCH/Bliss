@@ -390,7 +390,7 @@ namespace Bliss.Features.Aim
         {
             if (!ReferenceEquals(__instance, GameState.Local)) return;
             _shownThisFrame = false;
-            if (!_antiAimOn || !OwnBody.Showing || !Alive(__instance)) return;
+            if (!_antiAimOn || !OwnBody.Showing || !GameState.Alive(__instance)) return;
             long t0 = FeatureRegistry.Stamp();
             try { _shownThisFrame = Apply(__instance, true); }
             catch (Exception ex) { Log.ErrorOnce("rage.antiaim", ex); }
@@ -402,7 +402,7 @@ namespace Bliss.Features.Aim
             long t0 = FeatureRegistry.Stamp();
             if (_shownThisFrame) { _shownThisFrame = false; PutBack(true); }
             var me = GameState.Local;
-            if (_antiAimOn && me != null && _saved.Count == 0 && Alive(me))
+            if (_antiAimOn && me != null && _saved.Count == 0 && GameState.Alive(me))
             {
                 try { Apply(me, false); }
                 catch (Exception ex) { Log.ErrorOnce("rage.antiaim.hitbox", ex); }
@@ -432,12 +432,6 @@ namespace Bliss.Features.Aim
             }
             catch { }
             return Time.time < _interactUntil;
-        }
-
-        private static bool Alive(Player p)
-        {
-            try { return p.HealthController != null && p.HealthController.IsAlive; }
-            catch { return false; }
         }
 
         private static bool Apply(Player me, bool shown)
@@ -547,7 +541,7 @@ namespace Bliss.Features.Aim
                 .Append(", spine bones ").Append(_spines.Count(t => t != null)).Append(", frozen bones ").Append(_skel.Count).Append("; kept:");
             foreach (var p in _pins) sb.Append(' ').Append(p.T.name).Append(';');
             sb.Append(" camera anchor ").Append(me.CameraPosition != null ? Path(me.CameraPosition) : "none");
-            Log.Info(sb.ToString());
+            Log.Detail(sb.ToString());
         }
 
         private static void Pin(Transform t)
@@ -608,16 +602,8 @@ namespace Bliss.Features.Aim
 
         public override void Update()
         {
-            if (Hotkey.Down(_cfg.AntiAimKey))
-            {
-                _cfg.AntiAim = !_cfg.AntiAim; MenuSystem.MarkDirty();
-                MenuSystem.Toast(_cfg.AntiAim ? "Anti-aim on" : "Anti-aim off");
-            }
-            if (Hotkey.Down(_cfg.AutoWallKey))
-            {
-                _cfg.AutoWall = !_cfg.AutoWall; MenuSystem.MarkDirty();
-                MenuSystem.Toast(_cfg.AutoWall ? "Auto-wall on" : "Auto-wall off");
-            }
+            Hotkey.Toggle(_cfg.AntiAimKey, ref _cfg.AntiAim, "Anti-aim");
+            Hotkey.Toggle(_cfg.AutoWallKey, ref _cfg.AutoWall, "Auto-wall");
             _antiAimOn = _cfg.AntiAim && Allowed && (_cfg.Yaw != YawMode.Off || _cfg.Pitch != PitchMode.Off) && !Interacting(GameState.Local);
             AimFeature.SilentFilter = (LethalOnlyOn || MinDamageOn) && Allowed ? Killable : (Func<PlayerState, bool>)null;
             AimFeature.Multipoint = _cfg.Multipoint && Allowed;

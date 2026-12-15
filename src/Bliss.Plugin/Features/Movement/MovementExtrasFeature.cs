@@ -330,7 +330,7 @@ namespace Bliss.Features.Movement
             var sb = new System.Text.StringBuilder("Extended lean moves:");
             foreach (var sh in _shifted) sb.Append(' ').Append(Path(sh.T)).Append(';');
             sb.Append(" camera ").Append(cam != null ? Path(cam.transform) : "none").Append(", moved with them: ").Append(_camMoved);
-            Log.Info(sb.ToString());
+            Log.Detail(sb.ToString());
         }
 
         // Frame

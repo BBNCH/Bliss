@@ -167,7 +167,7 @@ namespace Bliss.Features.World
                     foreach (var c in Resources.FindObjectsOfTypeAll<AudioClip>())
                         if (c != null && c.name.IndexOf("thunder", StringComparison.OrdinalIgnoreCase) >= 0) found.Add(c);
                     _thunder = found.ToArray();
-                    Log.Info(_thunder.Length > 0
+                    Log.Detail(_thunder.Length > 0
                         ? "Atmosphere: thunder sounds found: " + string.Join(", ", Array.ConvertAll(_thunder, c => c.name))
                         : "Atmosphere: no thunder sound loaded in the game; lightning stays silent");
                 }

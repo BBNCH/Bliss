@@ -21,10 +21,10 @@ To uninstall, delete the `BepInEx/plugins/Bliss` folder.
 
 | Section | What's in it |
 |---|---|
-| **Aim** | Aimbot and silent aim with FOV, smoothing, body aim, visibility checks, target lock, lead and bullet drop, miss log, no recoil |
+| **Aim** | Aimbot and silent aim with FOV, smoothing, body aim, visibility checks, target lock, lead and bullet drop, no recoil |
 | **Rage** | Silent aim, auto shoot, lethal shot, min damage override, multipoint, auto-wall, anti-aim |
-| **Visuals** | Player ESP (names, health, weapons, boxes, skeletons), chams, bullet tracers |
-| **World** | Time and weather control, sky, cloud, light and fog colors, sky glow, lightning storms, winter, particles (fireflies, dust, ash, snow), screen filter, fullbright, exfil markers |
+| **Visuals** | Player ESP (names, health, weapons, boxes, skeletons), chams, bullet tracers with an optional limit |
+| **World** | Time and weather control, sky, cloud, light and fog colors, sky glow, ground mist, aurora, shooting stars, stars over clouds, moon and sun ray controls, lightning storms, seasons, particles (fireflies, dust, ash, embers, snow, leaves, petals, sparkles), screen filter with bloom, vignette and grain, fullbright, exfil markers |
 | **Camera** | Third person, free camera, zoom, thermal and night vision, aspect ratio |
 | **Combat** | Hit markers, hit sound, damage numbers, kill feed |
 | **General** | Custom crosshair, FOV override, no sway, no head bob |
@@ -63,7 +63,9 @@ Settings are saved as profiles in `BepInEx/config/Bliss/profiles/`. You can crea
 
 - **Bliss doesn't open:** check `BepInEx/LogOutput.log` for lines starting with `Bliss`. It explains why Bliss stayed off (SPT missing, Fika installed).
 - **A section says "unavailable":** something the feature uses wasn't found in your game version. The log has the details.
-- **Performance:** turn on **Diagnostics log** under Configuration to log what Bliss costs per frame.
+- **Frame drops in big fights with bullet tracers on:** turn on **Limit tracers** under Visuals.
+- **Performance or a feature acting up:** turn on **Diagnostics log** under Configuration. It logs what Bliss costs per frame and what it set up.
+- **Picture upside down with sky or filter effects on:** change **Flip screen effects** under Configuration from Auto to Always or Never.
 
 ## License
 

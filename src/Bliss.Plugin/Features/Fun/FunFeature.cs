@@ -59,7 +59,7 @@ namespace Bliss.Features.Fun
                 }
                 list.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase));
                 _catalog = list;
-                Log.Info($"Fun: {list.Count} spawnable items");
+                Log.Detail($"Fun: {list.Count} spawnable items");
             }
             catch (Exception ex) { Log.ErrorOnce("fun.catalog", ex); }
         }
@@ -136,7 +136,7 @@ namespace Bliss.Features.Fun
                 MenuSystem.Toast(!_cfg.IntoInventory ? "Spawned " + what
                     : picked == items.Count ? what + " added to your inventory"
                     : picked == 0 ? "No room: " + what + " is on the ground" : $"{picked} of {items.Count} in your inventory, the rest on the ground");
-                Log.Info($"Fun: spawned {what} ({tpl}), {picked} picked up");
+                Log.Detail($"Fun: spawned {what} ({tpl}), {picked} picked up");
             }
             catch (Exception ex) { Log.ErrorOnce("fun.spawn", ex); MenuSystem.Toast("Spawning " + name + " failed (see log)"); }
             finally { _busy = false; }
@@ -175,7 +175,7 @@ namespace Bliss.Features.Fun
                 if (mgr == null) { MenuSystem.Toast("No airdrops on this map (or they're off for this raid)"); return; }
                 world.InitAirdrop(null, true, me.Position);
                 MenuSystem.Toast("Airdrop on the way");
-                Log.Info("Fun: airdrop requested near " + me.Position);
+                Log.Detail("Fun: airdrop requested near " + me.Position);
             }
             catch (Exception ex) { Log.ErrorOnce("fun.airdrop", ex); MenuSystem.Toast("Airdrop failed (see log)"); }
         }

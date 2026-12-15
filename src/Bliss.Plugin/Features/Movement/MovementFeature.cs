@@ -266,10 +266,10 @@ namespace Bliss.Features.Movement
             if (Hotkey.Down(_cfg.SpeedKey))
             {
                 if (_cfg.Method == SpeedMethod.Teleport && _cfg.SpeedHack) Teleport();
-                else Flip(ref _cfg.SpeedHack, "Speed hack");
+                else Hotkey.Flip(ref _cfg.SpeedHack, "Speed hack");
             }
-            if (Hotkey.Down(_cfg.JumpKey)) Flip(ref _cfg.HighJump, "High jump");
-            if (Hotkey.Down(_cfg.SilentKey)) Flip(ref _cfg.SilentSteps, "Silent steps");
+            Hotkey.Toggle(_cfg.JumpKey, ref _cfg.HighJump, "High jump");
+            Hotkey.Toggle(_cfg.SilentKey, ref _cfg.SilentSteps, "Silent steps");
 
             var me = GameState.InRaid ? GameState.Local : null;
             if (!ReferenceEquals(me, _player)) { _player = me; _weightState = -1; _slowOff = false; }
@@ -312,13 +312,6 @@ namespace Bliss.Features.Movement
             float cap = s.TotalCapacity.Value;
             if (s.Current < cap) s.Current = cap;
             if (s.Overuse > 0f) s.Overuse = 0f;
-        }
-
-        private static void Flip(ref bool on, string name)
-        {
-            on = !on;
-            MenuSystem.MarkDirty();
-            MenuSystem.Toast(name + (on ? " on" : " off"));
         }
 
         public override void ListActive(List<string> into)

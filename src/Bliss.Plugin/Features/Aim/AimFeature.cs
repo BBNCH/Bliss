@@ -51,7 +51,6 @@ namespace Bliss.Features.Aim
 
             public bool SilentAim;
             public KeyCode SilentAimKey = KeyCode.None;
-            public bool MissLog;
 
             public bool NoRecoil;
             public KeyCode NoRecoilKey = KeyCode.None;
@@ -104,7 +103,6 @@ namespace Bliss.Features.Aim
         public override void Init()
         {
             Ballistics.Install();
-            MissLog.Install();
             SpiritHits.Install();
             Patch(typeof(EFT.Ballistics.BallisticsCalculator), "CreateShot", nameof(CreateShotPrefix));
             try
@@ -135,9 +133,9 @@ namespace Bliss.Features.Aim
 
         public override void Update()
         {
-            if (Hotkey.Down(_cfg.NoRecoilKey)) { _cfg.NoRecoil = !_cfg.NoRecoil; MenuSystem.MarkDirty(); MenuSystem.Toast(_cfg.NoRecoil ? "No recoil on" : "No recoil off"); }
-            if (Hotkey.Down(_cfg.BodyAimKey)) { _cfg.BodyAim = !_cfg.BodyAim; MenuSystem.MarkDirty(); MenuSystem.Toast(_cfg.BodyAim ? "Body aim on" : "Body aim off"); }
-            if (Hotkey.Down(_cfg.SilentAimKey)) { _cfg.SilentAim = !_cfg.SilentAim; MenuSystem.MarkDirty(); MenuSystem.Toast(_cfg.SilentAim ? "Silent aim on" : "Silent aim off"); }
+            Hotkey.Toggle(_cfg.NoRecoilKey, ref _cfg.NoRecoil, "No recoil");
+            Hotkey.Toggle(_cfg.BodyAimKey, ref _cfg.BodyAim, "Body aim");
+            Hotkey.Toggle(_cfg.SilentAimKey, ref _cfg.SilentAim, "Silent aim");
 
             switch (_cfg.Aimbot)
             {
@@ -151,9 +149,7 @@ namespace Bliss.Features.Aim
             }
 
             if (GameState.InRaid) _raidLeftovers = true;
-            else if (_raidLeftovers) { _raidLeftovers = false; Ballistics.Clear(); MissLog.Clear(); }
-            MissLog.Show = _cfg.MissLog;
-            MissLog.Update();
+            else if (_raidLeftovers) { _raidLeftovers = false; Ballistics.Clear(); }
 
             if (!Allowed || !AnyAim) { SetTarget(null); ClearSilent(); FovRadiusPx = 0f; if (_evals.Count > 0) _evals.Clear(); return; }
 
@@ -306,13 +302,13 @@ namespace Bliss.Features.Aim
             bool have = _evals.TryGetValue(s.Player, out var e), store = false;
             if (!have || !(e.Frame == frame || (!e.Ok && now < e.BlockedUntil)))
             {
-                e.Ok = !MissLog.Blocked(s.Player) && AimPointFor(s, origin, fwd, out e.Spot);
+                e.Ok = AimPointFor(s, origin, fwd, out e.Spot);
                 e.Frame = frame;
                 e.BlockedUntil = e.Ok ? 0f : now + BlockedFor(s);
                 store = true;
             }
 
-            if (!e.Ok && wall && e.WallFrame != frame && !MissLog.NoWall(s.Player))
+            if (!e.Ok && wall && e.WallFrame != frame)
             {
                 bool due = now >= e.WallUntil;
                 if (due && _wallBudget > 0)
@@ -344,7 +340,7 @@ namespace Bliss.Features.Aim
 
         private bool Eligible(PlayerState s)
         {
-            if (s.Player == null || s.Distance > _cfg.MaxDistance || MissLog.Held(s.Player) || !Hitboxes.Hittable(s)) return false;
+            if (s.Player == null || s.Distance > _cfg.MaxDistance || !Hitboxes.Hittable(s)) return false;
             Kinds bit;
             switch (s.Kind)
             {
@@ -369,12 +365,6 @@ namespace Bliss.Features.Aim
         {
             Bone? over = null;
             try { over = BoneOverride?.Invoke(s); } catch (Exception ex) { Log.ErrorOnce("aim.override", ex); }
-            if (MissLog.BodyOnly(s.Player))
-            {
-                var w = WantedBone(s);
-                bool head = over.HasValue ? over == Bone.Head || over == Bone.Neck : w == AimBone.Head || w == AimBone.Neck || w == AimBone.Nearest;
-                if (head) over = Bone.Spine3;
-            }
             return over;
         }
 
@@ -548,9 +538,8 @@ namespace Bliss.Features.Aim
             Bone? over = OverrideFor(s);
             if (over.HasValue) _wallOrder.Add(over.Value);
             var wanted = WantedBone(s);
-            bool body = MissLog.BodyOnly(s.Player);
-            if (wanted != AimBone.Nearest && !_wallOrder.Contains(ToBone(wanted)) && !(body && ToBone(wanted) <= Bone.Neck)) _wallOrder.Add(ToBone(wanted));
-            foreach (var b in WallBones) if (!_wallOrder.Contains(b) && !(body && b <= Bone.Neck)) _wallOrder.Add(b);
+            if (wanted != AimBone.Nearest && !_wallOrder.Contains(ToBone(wanted))) _wallOrder.Add(ToBone(wanted));
+            foreach (var b in WallBones) if (!_wallOrder.Contains(b)) _wallOrder.Add(b);
 
             var rule = WallRule;
             foreach (var b in _wallOrder)
@@ -689,7 +678,6 @@ namespace Bliss.Features.Aim
                     if (!Ballistics.From(ammo, speedFactor, out var round) || !Ballistics.Solve(round, origin, target, vel, _cfg.Drop, out aimAt, out _))
                         aimAt = SilentPoint + (target - SilentBonePos);
                     _solvedFire = fireIndex; _solvedFrom = from; _solvedOrigin = origin; _solvedAim = aimAt;
-                    MissLog.Track(fireIndex, s, SilentBone, SilentWall, origin, aimAt, me.ProfileId);
                 }
 
                 Vector3 aim = (aimAt - origin).normalized;
@@ -724,7 +712,7 @@ namespace Bliss.Features.Aim
             if (!_loggedPose)
             {
                 _loggedPose = true;
-                Log.Info("Silent aim with anti-aim: the muzzle " + (turned ? "turns with your body, so shots leave from your eyes" : "stays where the game put it"));
+                Log.Detail("Silent aim with anti-aim: the muzzle " + (turned ? "turns with your body, so shots leave from your eyes" : "stays where the game put it"));
             }
             return turned;
         }
@@ -764,7 +752,6 @@ namespace Bliss.Features.Aim
         {
             FovRadiusPx = 0f;
             if (!GameState.InRaid || !GameState.CombatAllowed || Cameras.FreeCamFeature.Active || !AnyAim) return;
-            MissLog.Draw();
             var cam = GameCamera.Current;
             if (cam == null) return;
 
@@ -786,11 +773,6 @@ namespace Bliss.Features.Aim
         {
             ui.Tip("Shots turn onto the target wherever the gun points");
             ui.Toggle("Silent aim", ref _cfg.SilentAim, ref _cfg.SilentAimKey);
-            using (ui.Disabled(!_cfg.SilentAim))
-            {
-                ui.Tip("Top left: why a silent aim shot missed");
-                ui.Toggle("Miss log", ref _cfg.MissLog);
-            }
         }
 
         public override void DrawMenu(Ui ui)

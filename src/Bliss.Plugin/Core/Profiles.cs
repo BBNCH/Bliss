@@ -46,6 +46,12 @@ namespace Bliss.Core
                 var name = File.ReadAllText(_activeFile).Trim();
                 if (name.Length > 0) Active = name;
             }
+            try
+            {
+                var path = PathFor(Sanitize(Active));
+                if (File.Exists(path)) Log.Verbose = JObject.Parse(File.ReadAllText(path))["diagnostics"]?["Enabled"]?.Value<bool>() == true;
+            }
+            catch { }
             _switchFile = Path.Combine(configDir, "Bliss", "profile-switching.json");
             try
             {
@@ -106,7 +112,7 @@ namespace Bliss.Core
             name = Sanitize(name ?? Active);
             File.WriteAllText(PathFor(name), Export());
             SetActive(name);
-            Log.Info($"Saved profile '{name}'");
+            Log.Detail($"Saved profile '{name}'");
         }
 
         public static string Export()

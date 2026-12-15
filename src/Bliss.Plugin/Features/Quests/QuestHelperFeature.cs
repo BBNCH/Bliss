@@ -77,23 +77,16 @@ namespace Bliss.Features.Quests
 
         public override void Update()
         {
-            if (Hotkey.Down(_cfg.ZonesKey)) Flip(ref _cfg.Zones, "Quest zones");
-            if (Hotkey.Down(_cfg.PanelKey)) Flip(ref _cfg.Panel, "Objectives panel");
+            Hotkey.Toggle(_cfg.ZonesKey, ref _cfg.Zones, "Quest zones");
+            Hotkey.Toggle(_cfg.PanelKey, ref _cfg.Panel, "Objectives panel");
 
             if (GameState.World != _world) Reset();
             if (!GameState.InRaid || (!_cfg.Zones && !_cfg.Items && !_cfg.Panel)) return;
 
             float now = Time.unscaledTime;
-            if (_zoneTries < 3 && now >= _nextZones) { _nextZones = now + 5f; RefreshZones(); }
+            if (_zoneTries < 3 && now >= _nextZones && _quests.Count > 0) { _nextZones = now + 5f; RefreshZones(); }
             if (now >= _nextQuests) { _nextQuests = now + 2f; RefreshQuests(); }
             if (_cfg.Items && now >= _nextItems) { _nextItems = now + 1f; RefreshItems(); }
-        }
-
-        private static void Flip(ref bool value, string name)
-        {
-            value = !value;
-            MenuSystem.MarkDirty();
-            MenuSystem.Toast(value ? name + " on" : name + " off");
         }
 
         private void Reset()
@@ -142,7 +135,7 @@ namespace Bliss.Features.Quests
             catch (Exception ex) { Log.ErrorOnce("quests.zones", ex); }
             if (found > 0) _zoneTries = 3;
             if (found > 0 || _zoneTries >= 3)
-                Log.Info($"Quests: {found} quest zones ({_zones.Count} ids){(searched ? ", scene search" : "")}");
+                Log.Detail($"Quests: {found} quest zones ({_zones.Count} ids){(searched ? ", scene search" : "")}");
             _nextQuests = 0f;
         }
 
@@ -211,12 +204,12 @@ namespace Bliss.Features.Quests
                     if (info.Objectives.Count > 0) _quests.Add(info);
                 }
                 _quests.Sort((a, b) => b.Here.CompareTo(a.Here));
-                if (!_logged && _zoneTries >= 3)
+                if (!_logged && (_zoneTries >= 3 || _quests.Count == 0))
                 {
                     _logged = true;
                     int here = 0, placed = 0;
                     foreach (var q in _quests) { if (q.Here) here++; foreach (var o in q.Objectives) if (o.Zones.Count > 0) placed++; }
-                    Log.Info($"Quests: {_quests.Count} started with objectives left, {here} on this map, {placed} objectives with a place here, {_itemQuest.Count} item types wanted");
+                    Log.Detail($"Quests: {_quests.Count} started with objectives left, {here} on this map, {placed} objectives with a place here, {_itemQuest.Count} item types wanted");
                 }
             }
             catch (Exception ex) { Log.ErrorOnce("quests.read", ex); }

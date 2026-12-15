@@ -17,7 +17,7 @@ namespace Bliss.Features.World
     {
         public sealed class Config
         {
-            public bool Enabled = true;
+            public bool Enabled;
             public KeyCode Key = KeyCode.None;
             public bool Secret = true;
             public bool Transits = true;
@@ -68,7 +68,7 @@ namespace Bliss.Features.World
 
         public override void Update()
         {
-            if (Hotkey.Down(_cfg.Key)) { _cfg.Enabled = !_cfg.Enabled; MenuSystem.MarkDirty(); MenuSystem.Toast(_cfg.Enabled ? "Exfils on" : "Exfils off"); }
+            Hotkey.Toggle(_cfg.Key, ref _cfg.Enabled, "Exfils");
             if (!_cfg.Enabled || !GameState.InRaid) { _entries.Clear(); _world = null; return; }
             if (!ReferenceEquals(GameState.World, _world)) { _world = GameState.World; _next = 0f; }
             if (Time.time < _next) return;

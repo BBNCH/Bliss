@@ -93,10 +93,9 @@ namespace Bliss.Render
                 px.fallbackFontAssetTable = new List<TMP_FontAsset> { _assets[0] };
 
             Ready = _assets[0] != null;
-            Log.Info(Ready
-                ? $"Fonts ready (Inter, {(_assets[(int)Weight.Icons] != null ? "Phosphor icons" : "no icons")}, " +
-                  $"{(px == null ? "no pixel font" : PixelIsBitmap ? "Silkscreen bitmap" : "Silkscreen SDF (no bitmap shader)")})"
-                : "No fonts available; text disabled");
+            if (!Ready) Log.Info("No fonts available; text disabled");
+            else Log.Detail($"Fonts ready (Inter, {(_assets[(int)Weight.Icons] != null ? "Phosphor icons" : "no icons")}, " +
+                            $"{(px == null ? "no pixel font" : PixelIsBitmap ? "Silkscreen bitmap" : "Silkscreen SDF (no bitmap shader)")})");
         }
 
         private static void SetShaderRef(string field, Shader shader) =>

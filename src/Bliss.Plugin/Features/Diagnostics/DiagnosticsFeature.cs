@@ -24,7 +24,7 @@ namespace Bliss.Features.Diagnostics
         public override void DrawMenu(Menu.Ui ui)
         {
             ui.Separator();
-            ui.Tip("Writes Bliss frame costs and slow frames to LogOutput.log");
+            ui.Tip("Writes frame costs, slow frames and setup details to LogOutput.log");
             ui.Toggle("Diagnostics log (dev tool)", ref _cfg.Enabled);
         }
 
@@ -38,6 +38,7 @@ namespace Bliss.Features.Diagnostics
 
         public override void Update()
         {
+            Log.Verbose = _cfg.Enabled;
             if (!_cfg.Enabled) return;
 
             var world = Singleton<GameWorld>.Instantiated ? Singleton<GameWorld>.Instance : null;

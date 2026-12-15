@@ -54,7 +54,7 @@ namespace Bliss.Features.PlayerCheats
                 n += PatchAll(fe, "HardShake", nameof(ForcePrefix));
             }
             else Log.Error("Player: ForceEffector not found; no aim punch won't stop explosion shakes");
-            Log.Info($"Player: {n} methods patched");
+            Log.Detail($"Player: {n} methods patched");
         }
 
         private static int PatchAll(Type type, string name, string prefix)
@@ -73,7 +73,7 @@ namespace Bliss.Features.PlayerCheats
                 {
                     var inner = ex;
                     while (inner.InnerException != null) inner = inner.InnerException;
-                    Log.Info($"Player: {type.Name}.{name}({m.GetParameters().Length} args) can't be patched ({inner.GetType().Name}); skipped");
+                    Log.Detail($"Player: {type.Name}.{name}({m.GetParameters().Length} args) can't be patched ({inner.GetType().Name}); skipped");
                 }
             }
             if (found == 0) Log.Error($"Player: {type.Name}.{name} not found");
@@ -128,12 +128,7 @@ namespace Bliss.Features.PlayerCheats
 
         public override void Update()
         {
-            if (Hotkey.Down(_cfg.GodKey))
-            {
-                _cfg.GodMode = !_cfg.GodMode;
-                MenuSystem.MarkDirty();
-                MenuSystem.Toast(_cfg.GodMode ? "God mode on" : "God mode off");
-            }
+            Hotkey.Toggle(_cfg.GodKey, ref _cfg.GodMode, "God mode");
 
             if (!_cfg.PerfectState || !Allowed) return;
             float now = Time.unscaledTime;

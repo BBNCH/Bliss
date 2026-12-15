@@ -37,12 +37,7 @@ namespace Bliss.Features.Hud
 
         public override void Update()
         {
-            if (Hotkey.Down(_cfg.Key))
-            {
-                _cfg.Enabled = !_cfg.Enabled;
-                MenuSystem.MarkDirty();
-                MenuSystem.Toast(_cfg.Enabled ? "Ammo info on" : "Ammo info off");
-            }
+            Hotkey.Toggle(_cfg.Key, ref _cfg.Enabled, "Ammo info");
         }
 
         public override void Draw2D()

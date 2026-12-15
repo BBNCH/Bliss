@@ -14,6 +14,9 @@ namespace Bliss.Core
         internal static Action<string> Problem;
 
         public static void Info(string msg) => _src?.LogInfo(msg);
+
+        internal static bool Verbose;
+        public static void Detail(string msg) { if (Verbose) _src?.LogInfo(msg); }
         public static void Warn(string msg) { _src?.LogWarning(msg); Problem?.Invoke(msg); }
         public static void Error(string msg) { _src?.LogError(msg); Problem?.Invoke(msg); }
 

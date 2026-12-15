@@ -100,7 +100,7 @@ namespace Bliss.Features.World
 
         public override void Update()
         {
-            if (Hotkey.Down(_cfg.FullbrightKey)) Flip(ref _cfg.Fullbright, "Fullbright");
+            Hotkey.Toggle(_cfg.FullbrightKey, ref _cfg.Fullbright, "Fullbright");
             if (Hotkey.Down(_cfg.DoorsKey))
             {
                 bool on = !(_cfg.UnlockDoors || _cfg.AutoOpen);
@@ -117,13 +117,6 @@ namespace Bliss.Features.World
         public override void LateUpdate()
         {
             UpdateFullbright();
-        }
-
-        private static void Flip(ref bool value, string name)
-        {
-            value = !value;
-            MenuSystem.MarkDirty();
-            MenuSystem.Toast(value ? name + " on" : name + " off");
         }
 
         private void ResetRaid()
@@ -177,7 +170,7 @@ namespace Bliss.Features.World
 
         private void AmbientOn()
         {
-            var sky = Sky();
+            var sky = AtmosphereFeature.Sky();
             if (sky == null || sky.Day == null || sky.Night == null) return;
             if (_ambientSky != sky)
             {
@@ -201,12 +194,6 @@ namespace Bliss.Features.World
             }
             catch { }
             _ambientSky = null;
-        }
-
-        private static TOD_Sky Sky()
-        {
-            try { return MonoBehaviourSingleton<TOD_Sky>.Instantiated ? MonoBehaviourSingleton<TOD_Sky>.Instance : null; }
-            catch { return null; }
         }
 
         // Doors and switches
@@ -237,7 +224,7 @@ namespace Bliss.Features.World
             if (_doors.Count > 0 || _switches.Count > 0)
             {
                 _objectsFound = true;
-                Log.Info($"World tools: {_doors.Count} doors, {_switches.Count} switches");
+                Log.Detail($"World tools: {_doors.Count} doors, {_switches.Count} switches");
             }
         }
 
@@ -326,11 +313,11 @@ namespace Bliss.Features.World
                     catch (Exception ex)
                     {
                         _brokenSwitches.Add(s);
-                        Log.Info($"World tools: switch '{s.name}' can't be turned on ({ex.GetType().Name} in the game); skipped");
+                        Log.Detail($"World tools: switch '{s.name}' can't be turned on ({ex.GetType().Name} in the game); skipped");
                     }
                 }
                 _switched += turned;
-                if (turned > 0) Log.Info($"World tools: turned on {turned} switches");
+                if (turned > 0) Log.Detail($"World tools: turned on {turned} switches");
                 if (now + 1f >= _switchUntil) MenuSystem.Toast(_switched > 0 ? "Switches: " + _switched + " turned on" : "No switches left to turn on");
             }
             catch (Exception ex) { Log.ErrorOnce("worldtools.switches", ex); _switchUntil = 0f; }
@@ -405,7 +392,7 @@ namespace Bliss.Features.World
             gun.GetComponentsInChildren(false, _colliderScan);
             foreach (var c in _colliderScan)
                 if (c != null && c.enabled && !c.isTrigger) { c.enabled = false; _gunColliders.Add(c); }
-            Log.Info($"World tools: carrying '{gun.name}' ({_gunColliders.Count} colliders off)");
+            Log.Detail($"World tools: carrying '{gun.name}' ({_gunColliders.Count} colliders off)");
         }
 
         private static void Drop()
@@ -426,7 +413,7 @@ namespace Bliss.Features.World
         private static bool AfkPrefix()
         {
             if (!_cfg.NoAfk) return true;
-            Log.Info("World tools: AFK quit skipped");
+            Log.Detail("World tools: AFK quit skipped");
             return false;
         }
 

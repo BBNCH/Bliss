@@ -34,8 +34,6 @@ namespace Bliss.Features.Hud
         public override int MenuOrder => 0;
 
         internal static float BottomFromTop { get; private set; }
-        internal static float TextSize => _cfg.Size;
-        internal static Color TextColor => _cfg.Color;
 
         private static readonly Dictionary<string, string> MapNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
@@ -72,12 +70,7 @@ namespace Bliss.Features.Hud
                 _dropHit.Contains(Input.mousePosition))
                 MenuSystem.ToggleFromClick();
 
-            if (Hotkey.Down(_cfg.Key))
-            {
-                _cfg.Enabled = !_cfg.Enabled;
-                MenuSystem.MarkDirty();
-                MenuSystem.Toast(_cfg.Enabled ? "Watermark on" : "Watermark off");
-            }
+            Hotkey.Toggle(_cfg.Key, ref _cfg.Enabled, "Watermark");
 
             _frames++;
             _fpsClock += Time.unscaledDeltaTime;

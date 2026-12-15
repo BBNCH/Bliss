@@ -166,9 +166,9 @@ namespace Bliss.Features.General
 
         public override void Update()
         {
-            if (Hotkey.Down(_cfg.NoSwayKey)) { _cfg.NoSway = !_cfg.NoSway; MenuSystem.MarkDirty(); MenuSystem.Toast(_cfg.NoSway ? "No sway on" : "No sway off"); }
-            if (Hotkey.Down(_cfg.CrosshairKey)) { _cfg.Crosshair = !_cfg.Crosshair; MenuSystem.MarkDirty(); MenuSystem.Toast(_cfg.Crosshair ? "Crosshair on" : "Crosshair off"); }
-            if (Hotkey.Down(_cfg.FovKey)) { _cfg.OverrideFov = !_cfg.OverrideFov; MenuSystem.MarkDirty(); MenuSystem.Toast(_cfg.OverrideFov ? "FOV override on" : "FOV override off"); }
+            Hotkey.Toggle(_cfg.NoSwayKey, ref _cfg.NoSway, "No sway");
+            Hotkey.Toggle(_cfg.CrosshairKey, ref _cfg.Crosshair, "Crosshair");
+            Hotkey.Toggle(_cfg.FovKey, ref _cfg.OverrideFov, "FOV override");
             Sway();
             UpdateFov();
         }

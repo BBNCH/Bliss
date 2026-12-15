@@ -15,7 +15,7 @@ namespace Bliss.Features.Trajectories
 
         public sealed class Config
         {
-            public bool Enabled = true;
+            public bool Enabled;
             public KeyCode Key = KeyCode.None;
             public Whose Shots = Whose.Mine;
             public bool MatchChams = true;
@@ -25,6 +25,8 @@ namespace Bliss.Features.Trajectories
             public float Time = 2.5f;
             public float Width = 1.6f;
             public float BehindWalls = 0.4f;
+            public bool Limit;
+            public int MaxTracers = 15;
         }
 
         private static Config _cfg = new Config();
@@ -42,9 +44,10 @@ namespace Bliss.Features.Trajectories
 
         public override void Update()
         {
-            if (Hotkey.Down(_cfg.Key)) { _cfg.Enabled = !_cfg.Enabled; MenuSystem.MarkDirty(); MenuSystem.Toast(_cfg.Enabled ? "Tracers on" : "Tracers off"); }
+            Hotkey.Toggle(_cfg.Key, ref _cfg.Enabled, "Tracers");
             ShotTrails.WantMyBullets = _cfg.Enabled;
             ShotTrails.WantAllBullets = _cfg.Enabled && _cfg.Shots == Whose.Everyone;
+            ShotTrails.WantRicochets = _cfg.Ricochets;
             ShotTrails.WantOthersFragments = _cfg.Shots == Whose.Everyone;
         }
 
@@ -52,6 +55,7 @@ namespace Bliss.Features.Trajectories
 
         public override void LateUpdate()
         {
+            if (_cfg.Enabled && _cfg.Limit) ShotTrails.TrimBullets(Mathf.Clamp(_cfg.MaxTracers, 1, 100));
             ShotTrails.Sync();
             ShotTrails.Prune(TrailKind.Bullet, Mathf.Max(0.2f, _cfg.Time));
         }
@@ -113,6 +117,9 @@ namespace Bliss.Features.Trajectories
                 float pct = _cfg.BehindWalls * 100f;
                 ui.Tip("How visible tracers are behind walls");
                 if (ui.Slider("Behind walls", ref pct, 0f, 100f, 0, "%")) _cfg.BehindWalls = pct / 100f;
+                ui.Tip("Keeps only the newest tracers so big fights stay smooth");
+                ui.Toggle("Limit tracers", ref _cfg.Limit);
+                using (ui.Disabled(!_cfg.Limit)) ui.SliderInt("Max tracers", ref _cfg.MaxTracers, 1, 100);
             }
         }
     }

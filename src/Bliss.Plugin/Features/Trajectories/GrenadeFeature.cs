@@ -104,7 +104,7 @@ namespace Bliss.Features.Trajectories
                 MenuSystem.MarkDirty();
 
                 float predicted = Hard() * mult;
-                Log.Info($"Grenade throw ({(lowThrow ? "low" : "high")}): force {throwPart.magnitude:F2}, predicted {predicted:F2}, " +
+                Log.Detail($"Grenade throw ({(lowThrow ? "low" : "high")}): force {throwPart.magnitude:F2}, predicted {predicted:F2}, " +
                          $"dir {dir.x:F3} {dir.y:F3} {dir.z:F3}, pos {pos.x:F3} {pos.y:F3} {pos.z:F3}");
             }
             catch (Exception ex) { Log.ErrorOnce("grenades.throw", ex); }
@@ -193,7 +193,7 @@ namespace Bliss.Features.Trajectories
 
         public override void Update()
         {
-            if (Hotkey.Down(_cfg.Key)) { _cfg.Enabled = !_cfg.Enabled; MenuSystem.MarkDirty(); MenuSystem.Toast(_cfg.Enabled ? "Grenades on" : "Grenades off"); }
+            Hotkey.Toggle(_cfg.Key, ref _cfg.Enabled, "Grenades");
             ShotTrails.WantFragments = _cfg.Enabled && _cfg.Fragments;
             ShotTrails.FragmentBounces = Mathf.Clamp(Mathf.RoundToInt(_cfg.FragmentBounces), 0, 8);
             ShotTrails.FragmentScatter = Mathf.Clamp01(_cfg.FragmentScatter / 100f);
@@ -398,7 +398,7 @@ namespace Bliss.Features.Trajectories
         private static readonly Color32 TextColor = Hex.Parse("#EAEAEA");
         private static readonly Color32 Urgent = Hex.Parse("#FF4A4A");
 
-        private static Color32 Fade(Color32 c, float a) => new Color32(c.r, c.g, c.b, (byte)Mathf.Clamp(c.a * a, 0f, 255f));
+        internal static Color32 Fade(Color32 c, float a) => new Color32(c.r, c.g, c.b, (byte)Mathf.Clamp(c.a * a, 0f, 255f));
 
         public override void Draw2D()
         {

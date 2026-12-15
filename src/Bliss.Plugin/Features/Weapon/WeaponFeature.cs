@@ -233,12 +233,7 @@ namespace Bliss.Features.Weapons
 
         public override void Update()
         {
-            if (Hotkey.Down(_cfg.NoSpreadKey))
-            {
-                _cfg.NoSpread = !_cfg.NoSpread;
-                MenuSystem.MarkDirty();
-                MenuSystem.Toast(_cfg.NoSpread ? "No spread on" : "No spread off");
-            }
+            Hotkey.Toggle(_cfg.NoSpreadKey, ref _cfg.NoSpread, "No spread");
             UpdateAim();
         }
 

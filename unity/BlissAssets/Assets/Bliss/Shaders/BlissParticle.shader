@@ -5,6 +5,7 @@ Shader "Bliss/Particle"
         _DstBlend ("Dst blend", Float) = 10
         _Soft ("Edge softness", Float) = 1.5
         _Boost ("Brightness boost", Float) = 1
+        _Shape ("Shape", Float) = 0
     }
     SubShader
     {
@@ -20,7 +21,7 @@ Shader "Bliss/Particle"
             #pragma fragment frag
             #include "UnityCG.cginc"
 
-            float _Soft, _Boost;
+            float _Soft, _Boost, _Shape;
 
             struct appdata { float4 vertex : POSITION; float4 color : COLOR; float2 uv : TEXCOORD0; };
             struct v2f { float4 pos : SV_POSITION; float4 color : COLOR; float2 uv : TEXCOORD0; };
@@ -36,9 +37,27 @@ Shader "Bliss/Particle"
 
             float4 frag (v2f i) : SV_Target
             {
-                float a = saturate(1.0 - dot(i.uv, i.uv));
-                a = pow(a, _Soft) * i.color.a;
-                return float4(i.color.rgb * _Boost * a, a);
+                float2 uv = i.uv;
+                float3 rgb = i.color.rgb;
+                float a;
+                if (_Shape < 0.5)
+                {
+                    a = pow(saturate(1.0 - dot(uv, uv)), _Soft);
+                }
+                else if (_Shape < 1.5)
+                {
+                    float w = (1.0 - uv.y * uv.y) * 0.45;
+                    a = saturate((1.0 - abs(uv.x) / max(w, 1e-3)) * 3.0) * step(abs(uv.y), 1.0);
+                    rgb *= (0.8 + 0.2 * uv.y) * (1.0 - 0.3 * saturate(1.0 - abs(uv.x) * 20.0));
+                }
+                else
+                {
+                    float r = length(uv * float2(1.35, 0.95) + float2(0.0, 0.08));
+                    a = saturate((1.0 - r) * 5.0);
+                    rgb *= 1.0 + 0.2 * saturate(1.0 - r * 1.6);
+                }
+                a *= i.color.a;
+                return float4(rgb * _Boost * a, a);
             }
             ENDCG
         }

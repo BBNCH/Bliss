@@ -26,12 +26,17 @@ namespace Bliss.Features.World
             public Particles Fireflies = new Particles { Color = Hex.Parse("#C6FF5E") };
             public Particles Ash = new Particles { Color = Hex.Parse("#8E8A86") };
             public Particles Snow = new Particles { Color = Hex.Parse("#FFFFFFE6") };
+            public Particles Embers = new Particles { Color = Hex.Parse("#FF7320") };
+            public Particles Leaves = new Particles { Color = Hex.Parse("#C9772E") };
+            public Particles Petals = new Particles { Color = Hex.Parse("#FFB7D5") };
+            public Particles Sparkles = new Particles { Color = Hex.Parse("#CFE8FF") };
 
             public bool Filter;
             public KeyCode FilterKey = KeyCode.None;
             public float Brightness = 100f, Saturation = 100f, Contrast = 100f;
             public Color Tint = Hex.Parse("#FFB070");
             public float TintStrength = 0f;
+            public float Bloom, Vignette, Grain;
         }
 
         private static readonly Config _cfg = new Config();
@@ -45,7 +50,7 @@ namespace Bliss.Features.World
 
         public override void ListActive(List<string> into)
         {
-            if (_cfg.Dust.On || _cfg.Fireflies.On || _cfg.Ash.On || _cfg.Snow.On) into.Add("particles");
+            foreach (var spec in Specs) if (spec.Settings().On) { into.Add("particles"); break; }
             if (_cfg.Filter) into.Add("screen filter");
         }
 
@@ -67,6 +72,9 @@ namespace Bliss.Features.World
             public float Noise, NoiseFreq;
             public bool Falling, OutdoorOnly;
             public float[] Pulse;
+            public float Shape;
+            public float Spin;
+            public float Shade = 1f;
             public Func<Particles> Settings;
             public Func<Color> ColorOf;
         }
@@ -99,7 +107,7 @@ namespace Bliss.Features.World
                 Name = "Embers", Look = Look.Glow, Boost = 6f, Rate = 7f, Max = 80, Life = new Vector2(4f, 7f), Size = new Vector2(0.02f, 0.04f),
                 Box = new Vector3(26f, 1f, 26f), Lift = -1.2f, VelMin = new Vector3(-0.25f, 0.25f, -0.25f), VelMax = new Vector3(0.25f, 0.8f, 0.25f),
                 Noise = 0.5f, NoiseFreq = 0.6f, OutdoorOnly = true, Pulse = new[] { 0f, 1f, 0.5f, 1f, 0.4f, 0.8f, 0f },
-                Settings = () => _cfg.Ash, ColorOf = () => new Color(1f, 0.45f, 0.12f, 1f),
+                Settings = () => _cfg.Embers, ColorOf = () => _cfg.Embers.Color,
             },
             new Spec
             {
@@ -107,6 +115,29 @@ namespace Bliss.Features.World
                 Box = new Vector3(40f, 2f, 40f), Lift = 12f, VelMin = new Vector3(-0.35f, -1.25f, -0.35f), VelMax = new Vector3(0.35f, -0.8f, 0.35f),
                 Noise = 0.4f, NoiseFreq = 0.2f, Falling = true, OutdoorOnly = true, Pulse = new[] { 0f, 1f, 1f, 1f, 1f },
                 Settings = () => _cfg.Snow, ColorOf = () => _cfg.Snow.Color,
+            },
+            new Spec
+            {
+                Name = "Leaves", Look = Look.Normal, Rate = 6f, Max = 120, Life = new Vector2(10f, 16f), Size = new Vector2(0.07f, 0.12f),
+                Box = new Vector3(36f, 2f, 36f), Lift = 9f, VelMin = new Vector3(-0.5f, -1.1f, -0.5f), VelMax = new Vector3(0.5f, -0.6f, 0.5f),
+                Noise = 0.9f, NoiseFreq = 0.35f, Falling = true, OutdoorOnly = true, Pulse = new[] { 0f, 1f, 1f, 1f, 1f },
+                Shape = 1f, Spin = 140f, Shade = 0.6f,
+                Settings = () => _cfg.Leaves, ColorOf = () => _cfg.Leaves.Color,
+            },
+            new Spec
+            {
+                Name = "Petals", Look = Look.Normal, Rate = 14f, Max = 260, Life = new Vector2(10f, 15f), Size = new Vector2(0.035f, 0.06f),
+                Box = new Vector3(32f, 2f, 32f), Lift = 8f, VelMin = new Vector3(-0.4f, -0.7f, -0.4f), VelMax = new Vector3(0.6f, -0.35f, 0.6f),
+                Noise = 0.7f, NoiseFreq = 0.4f, Falling = true, OutdoorOnly = true, Pulse = new[] { 0f, 1f, 1f, 1f, 0.8f },
+                Shape = 2f, Spin = 200f, Shade = 0.8f,
+                Settings = () => _cfg.Petals, ColorOf = () => _cfg.Petals.Color,
+            },
+            new Spec
+            {
+                Name = "Sparkles", Look = Look.Glow, Boost = 4f, Rate = 18f, Max = 200, Life = new Vector2(3f, 6f), Size = new Vector2(0.012f, 0.025f),
+                Box = new Vector3(20f, 6f, 20f), Lift = 0.5f, VelMin = new Vector3(-0.05f, -0.15f, -0.05f), VelMax = new Vector3(0.05f, -0.05f, 0.05f),
+                Noise = 0.15f, NoiseFreq = 0.5f, Pulse = new[] { 0f, 1f, 0f, 0.9f, 0f, 1f, 0.1f, 0f },
+                Settings = () => _cfg.Sparkles, ColorOf = () => _cfg.Sparkles.Color,
             },
         };
 
@@ -126,12 +157,7 @@ namespace Bliss.Features.World
 
         public override void Update()
         {
-            if (Hotkey.Down(_cfg.FilterKey))
-            {
-                _cfg.Filter = !_cfg.Filter;
-                MenuSystem.MarkDirty();
-                MenuSystem.Toast(_cfg.Filter ? "Screen filter on" : "Screen filter off");
-            }
+            Hotkey.Toggle(_cfg.FilterKey, ref _cfg.Filter, "Screen filter");
         }
 
         public override void LateUpdate()
@@ -236,6 +262,14 @@ namespace Bliss.Features.World
             noise.scrollSpeed = 0.2f;
             noise.quality = ParticleSystemNoiseQuality.Low;
 
+            if (spec.Spin > 0f)
+            {
+                main.startRotation = new ParticleSystem.MinMaxCurve(0f, Mathf.PI * 2f);
+                var rot = ps.rotationOverLifetime;
+                rot.enabled = true;
+                rot.z = new ParticleSystem.MinMaxCurve(-spec.Spin * Mathf.Deg2Rad, spec.Spin * Mathf.Deg2Rad);
+            }
+
             var col = ps.colorOverLifetime;
             col.enabled = true;
             col.color = new ParticleSystem.MinMaxGradient(PulseGradient(spec.Pulse));
@@ -257,6 +291,7 @@ namespace Bliss.Features.World
             mat.SetFloat("_DstBlend", spec.Look == Look.Glow ? (float)BlendMode.One : (float)BlendMode.OneMinusSrcAlpha);
             mat.SetFloat("_Boost", spec.Boost);
             mat.SetFloat("_Soft", spec.Look == Look.Glow ? 2.2f : 1.4f);
+            mat.SetFloat("_Shape", spec.Shape);
 
             var r = go.GetComponent<ParticleSystemRenderer>();
             r.material = mat;
@@ -266,7 +301,7 @@ namespace Bliss.Features.World
             r.sortMode = ParticleSystemSortMode.None;
             r.maxParticleSize = 0.2f;
 
-            Log.Info("World effects: " + spec.Name + " particles on");
+            Log.Detail("World effects: " + spec.Name + " particles on");
             return new Live { Go = go, Ps = ps, Mat = mat };
         }
 
@@ -276,7 +311,10 @@ namespace Bliss.Features.World
             var main = live.Ps.main;
             main.maxParticles = Mathf.Max(1, Mathf.RoundToInt(spec.Max * amount));
             main.startSize = new ParticleSystem.MinMaxCurve(spec.Size.x * size, spec.Size.y * size);
-            main.startColor = spec.ColorOf();
+            Color c = spec.ColorOf();
+            main.startColor = spec.Shade < 0.99f
+                ? new ParticleSystem.MinMaxGradient(c, new Color(c.r * spec.Shade, c.g * spec.Shade, c.b * spec.Shade, c.a))
+                : new ParticleSystem.MinMaxGradient(c);
             var em = live.Ps.emission;
             em.enabled = true;
             em.rateOverTime = paused ? 0f : spec.Rate * amount;
@@ -323,26 +361,22 @@ namespace Bliss.Features.World
 
         // Screen filter
 
-        private CommandBuffer _cmd;
-        private Camera _filterCam;
         private Material _filterMat;
-        private static readonly int ID_Copy = Shader.PropertyToID("_BlissFilterCopy");
+        private ScreenPasses.Pass _filterPass;
+        private bool _bloomMissing;
 
         private void UpdateFilter(Camera cam, bool want)
         {
             try
             {
-                if (!want || cam != _filterCam) Detach();
-                if (!want || !Shaders()) return;
-
-                if (_filterMat == null) _filterMat = new Material(_filterShader) { name = "Bliss.ColorFilter", hideFlags = HideFlags.DontSave };
-                if (_cmd == null) _cmd = new CommandBuffer { name = "Bliss color filter" };
-                if (_filterCam == null)
+                if (!want || !Shaders()) { ScreenPasses.Set(cam, ScreenPasses.Filter, null); return; }
+                if (_filterMat == null)
                 {
-                    _filterCam = cam;
-                    cam.AddCommandBuffer(CameraEvent.BeforeImageEffects, _cmd);
-                    Log.Info("World effects: screen filter on camera '" + cam.name + "'");
+                    _filterMat = new Material(_filterShader) { name = "Bliss.ColorFilter", hideFlags = HideFlags.DontSave };
+                    _bloomMissing = _filterMat.passCount < 3;
+                    Log.Detail("World effects: screen filter on camera '" + cam.name + "'" + (_bloomMissing ? " (bundle has no bloom yet)" : ""));
                 }
+                if (_filterPass == null) _filterPass = FilterPass;
 
                 _filterMat.SetFloat("_Brightness", Mathf.Clamp(_cfg.Brightness, 25f, 200f) / 100f);
                 _filterMat.SetFloat("_Saturation", Mathf.Clamp(_cfg.Saturation, 0f, 250f) / 100f);
@@ -351,29 +385,47 @@ namespace Bliss.Features.World
                 float m = Mathf.Max(0.001f, Mathf.Max(t.r, Mathf.Max(t.g, t.b)));
                 _filterMat.SetColor("_Tint", new Color(t.r / m, t.g / m, t.b / m, 1f));
                 _filterMat.SetFloat("_TintStrength", Mathf.Clamp01(_cfg.TintStrength / 100f));
-
-                Rect rect = cam.rect;
-                bool scaled = (rect.width < 0.999f || rect.height < 0.999f) && rect.width > 0.01f && rect.height > 0.01f;
-                int tw = scaled ? Mathf.RoundToInt(cam.pixelWidth / rect.width) : cam.pixelWidth;
-                int th = scaled ? Mathf.RoundToInt(cam.pixelHeight / rect.height) : cam.pixelHeight;
-                _filterMat.SetVector("_UvRect", scaled ? new Vector4(rect.width, rect.height, 0f, 0f) : new Vector4(1f, 1f, 0f, 0f));
-
-                _cmd.Clear();
-                _cmd.GetTemporaryRT(ID_Copy, tw, th, 0, FilterMode.Bilinear, RenderTextureFormat.DefaultHDR);
-                _cmd.Blit(BuiltinRenderTextureType.CameraTarget, ID_Copy);
-                _cmd.Blit(ID_Copy, BuiltinRenderTextureType.CameraTarget, _filterMat);
-                _cmd.ReleaseTemporaryRT(ID_Copy);
+                _filterMat.SetFloat("_Vignette", Mathf.Clamp01(_cfg.Vignette / 100f) * 0.85f);
+                _filterMat.SetFloat("_Grain", Mathf.Clamp01(_cfg.Grain / 100f) * 0.35f);
+                _filterMat.SetFloat("_Bloom", Mathf.Clamp(_cfg.Bloom, 0f, 200f) / 100f * 1.5f);
+                _filterMat.SetVector("_UvRect", new Vector4(1f, 1f, 0f, 0f));
+                ScreenPasses.Set(cam, ScreenPasses.Filter, _filterPass);
             }
-            catch (Exception ex) { Log.ErrorOnce("worldfx.filter", ex); Detach(); }
+            catch (Exception ex) { Log.ErrorOnce("worldfx.filter", ex); ScreenPasses.Set(cam, ScreenPasses.Filter, null); }
         }
 
-        private void Detach()
+        private void FilterPass(RenderTexture src, RenderTexture dst, bool flip)
         {
-            if (_filterCam != null && _cmd != null)
+            _filterMat.SetFloat("_FlipSrc", flip ? 1f : 0f);
+            if (_bloomMissing || _cfg.Bloom < 0.5f)
             {
-                try { _filterCam.RemoveCommandBuffer(CameraEvent.BeforeImageEffects, _cmd); } catch { }
+                _filterMat.SetTexture("_BloomTex", Texture2D.blackTexture);
+                ScreenPasses.Blit(src, dst, _filterMat, 0);
+                return;
             }
-            _filterCam = null;
+            var d = src.descriptor;
+            d.width = Mathf.Max(1, d.width / 4);
+            d.height = Mathf.Max(1, d.height / 4);
+            d.depthBufferBits = 0;
+            d.msaaSamples = 1;
+            var a = RenderTexture.GetTemporary(d);
+            var b = RenderTexture.GetTemporary(d);
+            try
+            {
+                Graphics.Blit(src, a, _filterMat, 1);
+                _filterMat.SetVector("_BlurDir", new Vector4(1.5f / d.width, 0f, 0f, 0f));
+                Graphics.Blit(a, b, _filterMat, 2);
+                _filterMat.SetVector("_BlurDir", new Vector4(0f, 1.5f / d.height, 0f, 0f));
+                Graphics.Blit(b, a, _filterMat, 2);
+                _filterMat.SetTexture("_BloomTex", a);
+                ScreenPasses.Blit(src, dst, _filterMat, 0);
+            }
+            finally
+            {
+                _filterMat.SetTexture("_BloomTex", Texture2D.blackTexture);
+                RenderTexture.ReleaseTemporary(a);
+                RenderTexture.ReleaseTemporary(b);
+            }
         }
 
         // Menu
@@ -384,8 +436,12 @@ namespace Bliss.Features.World
             ui.Label("Particles");
             ParticleRows(ui, "Dust", _cfg.Dust, "Soft specks drifting in the air, indoors too");
             ParticleRows(ui, "Fireflies", _cfg.Fireflies, "Glowing dots that wander (outdoors)");
-            ParticleRows(ui, "Ash and embers", _cfg.Ash, "Ash falling and embers rising (outdoors)");
+            ParticleRows(ui, "Ash", _cfg.Ash, "Ash falling from the sky (outdoors)");
+            ParticleRows(ui, "Embers", _cfg.Embers, "Glowing embers rising around you (outdoors)");
             ParticleRows(ui, "Snow", _cfg.Snow, "Snow falling around you in any weather (outdoors)");
+            ParticleRows(ui, "Leaves", _cfg.Leaves, "Leaves tumbling down (outdoors)");
+            ParticleRows(ui, "Petals", _cfg.Petals, "Blossom petals drifting down (outdoors)");
+            ParticleRows(ui, "Sparkles", _cfg.Sparkles, "Tiny glints twinkling in the air");
 
             ui.Separator();
             ui.Tip("Changes the game's picture");
@@ -398,10 +454,16 @@ namespace Bliss.Features.World
                 ui.Slider("Contrast", ref _cfg.Contrast, 50f, 150f, 0, "%");
                 ui.ColorPicker("Filter tint", ref _cfg.Tint);
                 ui.Slider("Tint strength", ref _cfg.TintStrength, 0f, 100f, 0, "%");
+                ui.Tip("Bright parts glow softly");
+                ui.Slider("Bloom", ref _cfg.Bloom, 0f, 200f, 0, "%");
+                ui.Tip("Darker screen edges");
+                ui.Slider("Vignette", ref _cfg.Vignette, 0f, 100f, 0, "%");
+                ui.Tip("Film grain");
+                ui.Slider("Grain", ref _cfg.Grain, 0f, 100f, 0, "%");
                 if (ui.Button("Reset filter"))
                 {
                     _cfg.Brightness = _cfg.Saturation = _cfg.Contrast = 100f;
-                    _cfg.TintStrength = 0f;
+                    _cfg.TintStrength = _cfg.Bloom = _cfg.Vignette = _cfg.Grain = 0f;
                     MenuSystem.MarkDirty();
                 }
             }

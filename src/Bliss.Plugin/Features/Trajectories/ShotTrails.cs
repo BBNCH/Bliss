@@ -15,6 +15,7 @@ namespace Bliss.Features.Trajectories
         public TrailKind Kind;
         public bool Mine;
         public int Depth;
+        public Trail Root;
         public readonly List<Vector3> Points = new List<Vector3>();
         public float Born;
         public float Ended = -1f;
@@ -95,6 +96,7 @@ namespace Bliss.Features.Trajectories
     internal static class ShotTrails
     {
         public static bool WantMyBullets, WantAllBullets, WantFragments, WantOthersFragments;
+        public static bool WantRicochets = true;
         public static int FragmentBounces;
         public static float FragmentScatter = 0.35f;
 
@@ -184,9 +186,11 @@ namespace Bliss.Features.Trajectories
             try
             {
                 if (__result == null || parent == null || !_live.TryGetValue(parent, out var p)) return;
+                if (p.Kind == TrailKind.Bullet && !WantRicochets) return;
                 Collider from = null;
                 try { from = parent.HitCollider; } catch { }
-                Track(__result, p.Kind, p.Mine, p.Depth + 1, from);
+                var t = Track(__result, p.Kind, p.Mine, p.Depth + 1, from);
+                if (t != null) t.Root = p.Root ?? p;
             }
             catch (Exception ex) { Log.ErrorOnce("trajectories.shots.child", ex); }
         }
@@ -453,6 +457,31 @@ namespace Bliss.Features.Trajectories
                 Trails[w++] = t;
             }
             if (w < Trails.Count) Trails.RemoveRange(w, Trails.Count - w);
+        }
+
+        private static readonly HashSet<Trail> _dropped = new HashSet<Trail>();
+
+        public static void TrimBullets(int keep)
+        {
+            int fired = 0;
+            foreach (var t in Trails) if (t.Kind == TrailKind.Bullet && t.Root == null) fired++;
+            int drop = fired - Mathf.Max(0, keep);
+            if (drop <= 0) return;
+            int w = 0;
+            for (int i = 0; i < Trails.Count; i++)
+            {
+                var t = Trails[i];
+                bool gone = false;
+                if (t.Kind == TrailKind.Bullet)
+                {
+                    if (t.Root == null) { if (drop > 0) { drop--; _dropped.Add(t); gone = true; } }
+                    else gone = _dropped.Contains(t.Root);
+                }
+                if (!gone) { Trails[w++] = t; continue; }
+                if (t.Shot != null) { _live.Remove(t.Shot); t.Shot = null; }
+            }
+            Trails.RemoveRange(w, Trails.Count - w);
+            _dropped.Clear();
         }
 
         public static void Clear()

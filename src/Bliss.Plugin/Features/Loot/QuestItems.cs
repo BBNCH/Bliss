@@ -53,7 +53,7 @@ namespace Bliss.Features.Loot
             if (fresh.Count != _lastCount)
             {
                 _lastCount = fresh.Count;
-                Log.Info($"Loot: active quests want {fresh.Count} item types");
+                Log.Detail($"Loot: active quests want {fresh.Count} item types");
             }
         }
 

@@ -164,7 +164,7 @@ namespace Bliss.Features.Aim
                   .Append(" +").Append((gap * 100f).ToString("0")).Append("cm;");
             }
             if (n == 0) sb.Append(" none");
-            Log.Info(sb.ToString());
+            Log.Detail(sb.ToString());
             return true;
         }
     }

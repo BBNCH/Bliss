@@ -95,7 +95,7 @@ namespace Bliss.Game
                 {
                     _losMask = LayerMask.GetMask("HighPolyCollider", "Terrain", "Environment");
                     if (_losMask == 0) _losMask = Physics.DefaultRaycastLayers;
-                    Log.Info($"Line of sight mask: 0x{_losMask:X}");
+                    Log.Detail($"Line of sight mask: 0x{_losMask:X}");
                 }
                 return _losMask;
             }
@@ -271,6 +271,12 @@ namespace Bliss.Game
             if (s.Hp != hpWas || s.HpMax != hpMaxWas || !ReferenceEquals(s.Weapon, weaponWas) || !ReferenceEquals(s.FireMode, modeWas) ||
                 s.Ammo != ammoWas || s.AmmoMax != ammoMaxWas || s.ArmorClass != armorWas || s.HeadArmorClass != headWas || s.Aiming != aimWas)
                 s.Version++;
+        }
+
+        public static bool Alive(Player p)
+        {
+            try { return p != null && p.HealthController != null && p.HealthController.IsAlive; }
+            catch { return false; }
         }
 
         internal static string ShortName(Item item)

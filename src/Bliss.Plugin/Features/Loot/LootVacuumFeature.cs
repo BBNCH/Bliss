@@ -48,12 +48,7 @@ namespace Bliss.Features.Loot
 
         public override void Update()
         {
-            if (Hotkey.Down(_cfg.Key))
-            {
-                _cfg.Enabled = !_cfg.Enabled;
-                MenuSystem.MarkDirty();
-                MenuSystem.Toast(_cfg.Enabled ? "Loot vacuum on" : "Loot vacuum off");
-            }
+            Hotkey.Toggle(_cfg.Key, ref _cfg.Enabled, "Loot vacuum");
 
             _active = _cfg.Enabled && GameState.InRaid && GameState.CombatAllowed;
             if (!_active) { Release(); return; }

@@ -39,12 +39,7 @@ namespace Bliss.Features.Fun
 
         public override void Update()
         {
-            if (Hotkey.Down(_cfg.Key))
-            {
-                _cfg.Enabled = !_cfg.Enabled;
-                MenuSystem.MarkDirty();
-                MenuSystem.Toast(_cfg.Enabled ? "Big heads on" : "Big heads off");
-            }
+            Hotkey.Toggle(_cfg.Key, ref _cfg.Enabled, "Big heads");
         }
 
         public override void LateUpdate()

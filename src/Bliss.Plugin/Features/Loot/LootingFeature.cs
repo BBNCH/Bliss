@@ -262,18 +262,8 @@ namespace Bliss.Features.Loot
 
         public override void Update()
         {
-            if (Hotkey.Down(_cfg.ReachKey))
-            {
-                _cfg.LongReach = !_cfg.LongReach;
-                MenuSystem.MarkDirty();
-                MenuSystem.Toast(_cfg.LongReach ? "Long reach on" : "Long reach off");
-            }
-            if (Hotkey.Down(_cfg.WallsKey))
-            {
-                _cfg.ThroughWalls = !_cfg.ThroughWalls;
-                MenuSystem.MarkDirty();
-                MenuSystem.Toast(_cfg.ThroughWalls ? "Loot through walls on" : "Loot through walls off");
-            }
+            Hotkey.Toggle(_cfg.ReachKey, ref _cfg.LongReach, "Long reach");
+            Hotkey.Toggle(_cfg.WallsKey, ref _cfg.ThroughWalls, "Loot through walls");
             UpdateReach();
         }
 

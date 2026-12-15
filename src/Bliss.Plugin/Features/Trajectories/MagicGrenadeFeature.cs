@@ -77,12 +77,7 @@ namespace Bliss.Features.Trajectories
 
         public override void Update()
         {
-            if (Hotkey.Down(_cfg.Key))
-            {
-                _cfg.Enabled = !_cfg.Enabled;
-                MenuSystem.MarkDirty();
-                MenuSystem.Toast(_cfg.Enabled ? "Magic grenade on" : "Magic grenade off");
-            }
+            Hotkey.Toggle(_cfg.Key, ref _cfg.Enabled, "Magic grenade");
 
             var held = GameState.Local?.HandsController as Player.BaseGrenadeHandsController;
             try
@@ -90,7 +85,7 @@ namespace Bliss.Features.Trajectories
                 if (_cfg.Enabled && Allowed && held != null)
                 {
                     var fresh = Pick(_cfg.Fov);
-                    bool keep = _target != null && ReferenceEquals(held, _heldBy) && Alive(_target.Player) &&
+                    bool keep = _target != null && ReferenceEquals(held, _heldBy) && GameState.Alive(_target.Player) &&
                                 _target.Distance <= _cfg.MaxDistance && Contains(_target) && InFov(_target, Mathf.Min(90f, _cfg.Fov * 3f));
                     _target = fresh ?? (keep ? _target : null);
                 }
@@ -150,12 +145,6 @@ namespace Bliss.Features.Trajectories
                 default: bit = Kinds.Players; break;
             }
             return (_cfg.Targets & (int)bit) != 0;
-        }
-
-        private static bool Alive(Player p)
-        {
-            try { return p != null && p.HealthController != null && p.HealthController.IsAlive; }
-            catch { return false; }
         }
 
         private static Vector3 AimPoint(Player p, float flightTime)
@@ -343,14 +332,14 @@ namespace Bliss.Features.Trajectories
                 var target = Target;
                 var item = __instance.Item;
                 if (item == null) return;
-                if (target == null) { Log.Info($"Magic grenade: no target (no enemy within {_cfg.Fov:F0}° of your crosshair)"); return; }
+                if (target == null) { Log.Detail($"Magic grenade: no target (no enemy within {_cfg.Fov:F0}° of your crosshair)"); return; }
                 var body = GrenadeFeature.HeldBody(__instance, item);
                 if (!ArcFor(position, target, body.Drag, me.Transform.Original, -999f, out var arc)) return;
                 force = arc.Velocity * body.Mass;
                 _pendingTarget = target;
                 _pendingTime = Time.time;
                 _pendingFlight = arc.Time;
-                Log.Info($"Magic grenade: {target.Profile?.Nickname} at {Vector3.Distance(position, arc.Aim):F1} m, " +
+                Log.Detail($"Magic grenade: {target.Profile?.Nickname} at {Vector3.Distance(position, arc.Aim):F1} m, " +
                          $"angle {arc.Angle:F0}°, speed {arc.Velocity.magnitude:F1} m/s, flight {arc.Time:F2} s, " +
                          (arc.Clear ? "clear" : "no clear arc (lobbed)"));
             }
@@ -405,7 +394,7 @@ namespace Bliss.Features.Trajectories
             for (int i = _guided.Count - 1; i >= 0; i--)
             {
                 var gd = _guided[i];
-                if (me == null || !Alive(gd.Target) || now - gd.Spawn > gd.Fuse + 3f) { _guided.RemoveAt(i); continue; }
+                if (me == null || !GameState.Alive(gd.Target) || now - gd.Spawn > gd.Fuse + 3f) { _guided.RemoveAt(i); continue; }
                 if (gd.Grenade == null || !_cfg.Enabled || !_cfg.Track || !Allowed) continue;
                 if (now - gd.Spawn < 0.1f) continue;
                 var rb = GrenadeFeature.BodyOf(gd.Grenade);
@@ -479,7 +468,7 @@ namespace Bliss.Features.Trajectories
                 if (!(weapon is ThrowWeap tw)) return;
                 Guided gd = null;
                 foreach (var x in _guided) if (ReferenceEquals(x.Item, tw)) { gd = x; break; }
-                if (gd == null || !Alive(gd.Target)) return;
+                if (gd == null || !GameState.Alive(gd.Target)) return;
 
                 PlayerState st = null;
                 foreach (var s in GameState.Players) if (ReferenceEquals(s.Player, gd.Target)) { st = s; break; }
@@ -539,7 +528,7 @@ namespace Bliss.Features.Trajectories
                     Overlay3D.Polyline(_scratch, c, 2f, GrenadeFeature.BehindWalls, smooth: true);
                     Dot(_previewPath.End, 3.5f, c);
                 }
-                Overlay3D.Circle(_preview.Aim - Vector3.up * 0.1f, Vector3.up, 0.6f, _preview.Clear ? c : Fade(c, 0.45f), 1.6f, 1f);
+                Overlay3D.Circle(_preview.Aim - Vector3.up * 0.1f, Vector3.up, 0.6f, _preview.Clear ? c : GrenadeFeature.Fade(c, 0.45f), 1.6f, 1f);
             }
             catch (Exception ex) { Log.ErrorOnce("magicgrenade.draw", ex); Overriding = false; }
         }
@@ -550,8 +539,6 @@ namespace Bliss.Features.Trajectories
             Overlay2D.FilledCircle(s, r + 1f, new Color32(0, 0, 0, 170));
             Overlay2D.FilledCircle(s, r, c);
         }
-
-        private static Color32 Fade(Color32 c, float a) => new Color32(c.r, c.g, c.b, (byte)Mathf.Clamp(c.a * a, 0f, 255f));
 
         public override void ListActive(List<string> into)
         {
