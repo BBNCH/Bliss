@@ -7,6 +7,9 @@ namespace Bliss.Core
 {
     public sealed class ColorHexConverter : JsonConverter<Color>
     {
+        public static readonly ColorHexConverter Instance = new ColorHexConverter();
+        private ColorHexConverter() { }
+
         public override void WriteJson(JsonWriter writer, Color value, JsonSerializer serializer) =>
             writer.WriteValue(Hex.From(value));
 

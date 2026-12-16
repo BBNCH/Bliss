@@ -28,7 +28,7 @@ namespace Bliss.Core
             Formatting = Formatting.Indented,
             ObjectCreationHandling = ObjectCreationHandling.Replace,
             ReferenceLoopHandling = ReferenceLoopHandling.Ignore,
-            Converters = { new ColorHexConverter(), new Newtonsoft.Json.Converters.StringEnumConverter() },
+            Converters = { ColorHexConverter.Instance, new Newtonsoft.Json.Converters.StringEnumConverter() },
             Error = (sender, e) =>
             {
                 Log.Warn($"Profile: skipped '{e.ErrorContext.Path}': {e.ErrorContext.Error?.Message}");
