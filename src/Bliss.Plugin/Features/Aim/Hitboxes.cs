@@ -53,6 +53,40 @@ namespace Bliss.Features.Aim
             return s.BonePos(b);
         }
 
+        public const int ZoneTypes = 27;
+        private static readonly Vector3[] _zoneLearned = new Vector3[ZoneTypes * 2];
+        private static readonly bool[] _zoneKnown = new bool[ZoneTypes * 2];
+
+        public static int ZoneCount(PlayerState s, EBodyPartColliderType t)
+        {
+            Find(s);
+            int i = (int)t * 2;
+            var all = s.Zones;
+            if (all == null || i < 0 || i >= all.Length) return 0;
+            return all[i] == null ? 0 : all[i + 1] == null ? 1 : 2;
+        }
+
+        public static Vector3 ZoneCenter(PlayerState s, EBodyPartColliderType t, int n = 0)
+        {
+            Find(s);
+            Bone b = BoneOf(t) ?? Bone.Head;
+            var bone = s.Bones?[(int)b];
+            int i = (int)t * 2 + n;
+            var all = s.Zones;
+            var c = all != null && i >= 0 && i < all.Length ? all[i] : null;
+            if (c != null)
+            {
+                var bounds = c.bounds;
+                if (bounds.extents.sqrMagnitude > 1e-6f && (bone == null || (bounds.center - bone.position).sqrMagnitude <= 1.5f * 1.5f))
+                {
+                    if (bone != null) { _zoneLearned[i] = bone.InverseTransformPoint(bounds.center); _zoneKnown[i] = true; }
+                    return bounds.center;
+                }
+            }
+            if (bone != null && i >= 0 && i < _zoneKnown.Length && _zoneKnown[i]) return bone.TransformPoint(_zoneLearned[i]);
+            return Center(s, b);
+        }
+
         public static Vector3 EndOf(PlayerState s, Bone limb, Bone end, out Vector3 center)
         {
             Vector3 e = s.BonePos(end);
@@ -70,10 +104,11 @@ namespace Bliss.Features.Aim
             return e;
         }
 
-        public static Bone? BoneOf(BodyPartCollider c)
+        public static Bone? BoneOf(BodyPartCollider c) => c == null ? null : BoneOf(c.BodyPartColliderType);
+
+        public static Bone? BoneOf(EBodyPartColliderType t)
         {
-            if (c == null) return null;
-            switch (c.BodyPartColliderType)
+            switch (t)
             {
                 case EBodyPartColliderType.HeadCommon: case EBodyPartColliderType.ParietalHead: case EBodyPartColliderType.BackHead:
                 case EBodyPartColliderType.Ears: case EBodyPartColliderType.Eyes: case EBodyPartColliderType.Jaw:
@@ -137,13 +172,19 @@ namespace Bliss.Features.Aim
                 if (parts == null || parts.Length == 0) return null;
                 s.HitboxesFound = true;
                 var all = new Collider[GameState.BoneNames.Length];
+                var zones = new Collider[ZoneTypes * 2];
                 foreach (var p in parts)
                 {
                     if (p == null || p.Collider == null || p is ArmorPlateCollider) continue;
                     int i = Slot(p.BodyPartColliderType);
                     if (i >= 0 && all[i] == null) all[i] = p.Collider;
+                    int z = (int)p.BodyPartColliderType * 2;
+                    if (z < 0 || z >= zones.Length) continue;
+                    if (zones[z] == null) zones[z] = p.Collider;
+                    else if (zones[z + 1] == null && zones[z] != p.Collider) zones[z + 1] = p.Collider;
                 }
                 s.Hitboxes = all;
+                s.Zones = zones;
                 if (!_logged) _logged = LogOnce(s, all);
             }
             catch (Exception ex) { s.HitboxesFound = true; Log.ErrorOnce("aim.hitboxes", ex); }
@@ -164,6 +205,18 @@ namespace Bliss.Features.Aim
                   .Append(" +").Append((gap * 100f).ToString("0")).Append("cm;");
             }
             if (n == 0) sb.Append(" none");
+            var zones = s.Zones;
+            if (zones != null)
+            {
+                sb.Append(" zones:");
+                for (int i = 0; i < zones.Length; i++)
+                {
+                    if (zones[i] == null) continue;
+                    Vector3 size = zones[i].bounds.size * 100f;
+                    sb.Append(' ').Append((EBodyPartColliderType)(i / 2)).Append(i % 2 == 1 ? "#2 " : " ")
+                      .Append(size.x.ToString("0")).Append('x').Append(size.y.ToString("0")).Append('x').Append(size.z.ToString("0")).Append("cm;");
+                }
+            }
             Log.Detail(sb.ToString());
             return true;
         }

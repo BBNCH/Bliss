@@ -119,6 +119,8 @@ namespace Bliss.Features.Combat
             public Vector3 Pos;
             public float Value, At, Jitter;
             public HitKind Kind;
+            public string Text;
+            public int Shown = -1;
         }
 
         private static readonly List<Number> _numbers = new List<Number>();
@@ -128,7 +130,7 @@ namespace Bliss.Features.Combat
             float now = Time.unscaledTime;
             if (now - _markerAt > _cfg.MarkerTime || kind >= _markerKind) _markerKind = kind;
             _markerAt = now;
-            if (_cfg.HitSound) PlaySound(kind);
+            if (_cfg.HitSound && !GameState.Panic) PlaySound(kind);
 
             if (!_cfg.DamageNumbers) return;
             for (int i = _numbers.Count - 1; i >= 0; i--)
@@ -347,7 +349,9 @@ namespace Bliss.Features.Combat
                 Color c = ColorOf(n.Kind);
                 c.a *= 1f - Mathf.Clamp01((k - 0.55f) / 0.45f);
                 float s = n.Kind == HitKind.Kill || n.Kind == HitKind.Head ? size * (weight == Weight.Pixel ? 2f : 1.2f) : size;
-                Text2D.Draw(Mathf.RoundToInt(n.Value).ToString(), sp, s, c, TextAlignmentOptions.Center, weight);
+                int v = Mathf.RoundToInt(n.Value);
+                if (v != n.Shown) { n.Shown = v; n.Text = v.ToString(); }
+                Text2D.Draw(n.Text, sp, s, c, TextAlignmentOptions.Center, weight);
             }
         }
 

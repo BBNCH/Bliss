@@ -17,7 +17,7 @@ namespace Bliss.Features.Hud
 
         private static readonly (string Name, string Line)[] Groups =
         {
-            ("no head bob", "view"), ("fov ", "view"), ("crosshair", "view"),
+            ("no head bob", "view"), ("fov ", "view"), ("viewmodel fov", "view"), ("crosshair", "view"),
             ("body aim", "aimbot"),
             ("no recoil", "weapon mods"), ("recoil -", "weapon mods"), ("no spread", "weapon mods"), ("no sway", "weapon mods"),
             ("no malfunctions", "weapon mods"), ("fast aim", "weapon mods"), ("infinite ammo", "weapon mods"), ("instant hit", "weapon mods"),

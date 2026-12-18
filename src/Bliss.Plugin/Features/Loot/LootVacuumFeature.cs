@@ -173,10 +173,10 @@ namespace Bliss.Features.Loot
             {
                 ui.Slider("Vacuum radius", ref _cfg.Radius, 5f, 150f, 0, "m");
                 float k = _cfg.MinValue / 1000f;
-                ui.Tip("Cheaper items are left alone (quest items always count)");
+                ui.Tip("Cheaper items are left alone (quest items skip this)");
                 if (ui.Slider("Vacuum min value", ref k, 0f, 500f, 0, "k")) _cfg.MinValue = k * 1000f;
                 ui.Slider("Max items", ref _cfg.MaxItems, 1f, 50f, 0, "");
-                ui.Toggle("Quest items", ref _cfg.QuestItems);
+                ui.Toggle("Vacuum quest items", ref _cfg.QuestItems);
                 ui.Tip("Off: only items you can see");
                 ui.Toggle("Through walls", ref _cfg.ThroughWalls);
             }

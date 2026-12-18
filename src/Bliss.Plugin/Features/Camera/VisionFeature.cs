@@ -4,6 +4,7 @@ using Bliss.Core;
 using Bliss.Game;
 using Bliss.Menu;
 using Bliss.Render;
+using EFT.Animations;
 using HarmonyLib;
 using UnityEngine;
 
@@ -25,6 +26,11 @@ namespace Bliss.Features.Cameras
             public bool NoFog = true;
             public bool NightVision;
             public KeyCode NightVisionKey = KeyCode.None;
+            public bool NoHeadBob;
+            public bool Fullbright;
+            public KeyCode FullbrightKey = KeyCode.None;
+            public float FullbrightLevel = 50f;
+            public float FullbrightAmbient;
         }
 
         private static readonly Config _cfg = new Config();
@@ -76,6 +82,15 @@ namespace Bliss.Features.Cameras
                     typeof(BSG.CameraEffects.TextureMask), "TryToEnable");
             }
             catch (Exception ex) { Log.ErrorOnce("vision.init", ex); }
+
+            try
+            {
+                _isHeadBob = AccessTools.FieldRefAccess<EFT.Animations.ValProcessor, bool>("_isHeadBobbing");
+                var getter = AccessTools.PropertyGetter(typeof(EFT.Animations.ValProcessor), "HeadBobbing");
+                if (getter == null) Log.Error("Vision: EFT.Animations.ValProcessor.HeadBobbing not found");
+                else Plugin.Harmony.Patch(getter, postfix: new HarmonyMethod(typeof(VisionFeature), nameof(HeadBobPostfix)));
+            }
+            catch (Exception ex) { Log.ErrorOnce("vision.headbob.patch", ex); }
         }
 
         private static T Delegate<T>(Type type, string name) where T : Delegate
@@ -143,11 +158,13 @@ namespace Bliss.Features.Cameras
         {
             Hotkey.Toggle(_cfg.ThermalKey, ref _cfg.Thermal, "Thermal vision");
             Hotkey.Toggle(_cfg.NightVisionKey, ref _cfg.NightVision, "Night vision");
+            Hotkey.Toggle(_cfg.FullbrightKey, ref _cfg.Fullbright, "Fullbright");
 
             bool raid = GameState.InRaid;
             bool allowed = raid && GameState.CombatAllowed;
             _hideEffects = _cfg.NoEffects && allowed;
-            _hideVisor = _cfg.NoVisor && raid;
+            _hideVisor = _cfg.NoVisor && raid && !GameState.Panic;
+            WeaponBob();
 
             Camera cam = null;
             try { cam = raid ? EFT.CameraControl.CameraManager.Instance?.Camera : null; } catch { }
@@ -159,12 +176,132 @@ namespace Bliss.Features.Cameras
             Night(_cfg.NightVision && !_cfg.Thermal && allowed);
         }
 
+        public override void LateUpdate()
+        {
+            WeaponBob();
+            UpdateFullbright();
+        }
+
         public override void ListActive(List<string> into)
         {
             if (_tOurs || LightVision.Active) into.Add("thermal vision");
             if (_nOurs) into.Add("night vision");
             if (_hideVisor) into.Add("no visor");
             if (_hideEffects) into.Add("no effects");
+            if (_cfg.NoHeadBob) into.Add("no head bob");
+            if (_cfg.Fullbright) into.Add("fullbright");
+        }
+
+        // No head bob
+
+        private static AccessTools.FieldRef<EFT.Animations.ValProcessor, bool> _isHeadBob;
+        private static bool BobWanted => _cfg.NoHeadBob && !GameState.Panic;
+
+        private static void HeadBobPostfix(EFT.Animations.ValProcessor __instance, ref float __result)
+        {
+            try
+            {
+                if (BobWanted && GameState.InRaid && _isHeadBob != null && _isHeadBob(__instance)) __result = 0f;
+            }
+            catch { }
+        }
+
+        private ProceduralWeaponAnimation _bobPwa;
+        private bool _walkOff;
+
+        private void WeaponBob()
+        {
+            ProceduralWeaponAnimation pwa = null;
+            try { pwa = GameState.InRaid ? GameState.Local?.ProceduralWeaponAnimation : null; } catch { }
+            if (!ReferenceEquals(pwa, _bobPwa))
+            {
+                if (_walkOff) RestoreWalk();
+                _bobPwa = pwa;
+            }
+            if (_bobPwa == null) return;
+            try
+            {
+                if (BobWanted)
+                {
+                    if ((_bobPwa.Mask & EProceduralAnimationMask.Walking) != 0) { _bobPwa.WalkEffectorEnabled = false; _walkOff = true; }
+                }
+                else if (_walkOff) RestoreWalk();
+            }
+            catch (Exception ex) { Log.ErrorOnce("vision.walk", ex); }
+        }
+
+        private void RestoreWalk()
+        {
+            _walkOff = false;
+            try { if (_bobPwa != null) _bobPwa.WalkEffectorEnabled = true; }
+            catch { }
+        }
+
+        // Fullbright
+
+        private const float FullbrightIntensity = 0.6f;
+        private Light _light;
+        private TOD_Sky _ambientSky;
+        private float _dayAmbient, _nightAmbient;
+
+        private void UpdateFullbright()
+        {
+            var cam = GameCamera.Current;
+            bool want = _cfg.Fullbright && GameState.InRaid && GameState.CombatAllowed && cam != null;
+            try
+            {
+                if (!want) { LightOff(); AmbientOff(); return; }
+                if (_light == null)
+                {
+                    var go = new GameObject("Bliss.Fullbright");
+                    UnityEngine.Object.DontDestroyOnLoad(go);
+                    _light = go.AddComponent<Light>();
+                    _light.type = LightType.Directional;
+                    _light.shadows = LightShadows.None;
+                    _light.color = new Color(1f, 0.97f, 0.92f);
+                    _light.renderMode = LightRenderMode.ForcePixel;
+                }
+                _light.intensity = Mathf.Clamp(_cfg.FullbrightLevel, 0f, 100f) / 100f * FullbrightIntensity;
+                _light.transform.rotation = GameCamera.FillLightRotation(cam);
+
+                if (_cfg.FullbrightAmbient > 0.5f) AmbientOn();
+                else AmbientOff();
+            }
+            catch (Exception ex) { Log.ErrorOnce("vision.fullbright", ex); LightOff(); }
+        }
+
+        private void LightOff()
+        {
+            if (_light != null) UnityEngine.Object.Destroy(_light.gameObject);
+            _light = null;
+        }
+
+        private void AmbientOn()
+        {
+            var sky = Bliss.Features.World.AtmosphereFeature.Sky();
+            if (sky == null || sky.Day == null || sky.Night == null) return;
+            if (_ambientSky != sky)
+            {
+                AmbientOff();
+                _ambientSky = sky;
+                _dayAmbient = sky.Day.AmbientMultiplier;
+                _nightAmbient = sky.Night.AmbientMultiplier;
+            }
+            float k = 1f + Mathf.Clamp(_cfg.FullbrightAmbient, 0f, 100f) / 100f * 4f;
+            sky.Day.AmbientMultiplier = _dayAmbient * k;
+            sky.Night.AmbientMultiplier = Mathf.Max(_nightAmbient, 0.2f) * k;
+        }
+
+        private void AmbientOff()
+        {
+            if (_ambientSky == null) return;
+            try
+            {
+                if (_ambientSky.Day != null) _ambientSky.Day.AmbientMultiplier = _dayAmbient;
+                if (_ambientSky.Night != null) _ambientSky.Night.AmbientMultiplier = _nightAmbient;
+            }
+            catch { }
+            _ambientSky = null;
         }
 
         // Thermal night vision
@@ -254,6 +391,16 @@ namespace Bliss.Features.Cameras
             ui.Toggle("No effects", ref _cfg.NoEffects);
             ui.Tip("Hides visor glass, mask overlays and the night vision tint");
             ui.Toggle("No visor", ref _cfg.NoVisor);
+            ui.Tip("No camera or weapon bob");
+            ui.Toggle("No head bob", ref _cfg.NoHeadBob);
+            ui.Tip("Lights up whatever you look at");
+            ui.Toggle("Fullbright", ref _cfg.Fullbright, ref _cfg.FullbrightKey);
+            using (ui.Disabled(!_cfg.Fullbright))
+            {
+                ui.Slider("Fullbright level", ref _cfg.FullbrightLevel, 10f, 100f, 0, "%");
+                ui.Tip("Brighter sky light too (night maps)");
+                ui.Slider("Ambient boost", ref _cfg.FullbrightAmbient, 0f, 100f, 0, "%");
+            }
             ui.Tip("Light brightens dark maps, the others are thermal palettes");
             ui.Toggle("Thermal vision", ref _cfg.Thermal, ref _cfg.ThermalKey);
             using (ui.Disabled(!_cfg.Thermal))

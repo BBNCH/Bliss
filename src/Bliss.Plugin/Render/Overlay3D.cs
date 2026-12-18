@@ -12,6 +12,41 @@ namespace Bliss.Render
             public Color32 Color;
             public float Width, Hidden;
             public bool Closed, Smooth;
+            public string Owner;
+        }
+
+        private static readonly Dictionary<string, int> _brokenBy = new Dictionary<string, int>();
+        private static string _brokenSample;
+        private static float _brokenLogAt;
+
+        private static bool Fine(Vector3 p) => Mathf.Abs(p.x) < 1e7f && Mathf.Abs(p.y) < 1e7f && Mathf.Abs(p.z) < 1e7f;
+
+        private static bool Refuse(int start)
+        {
+            for (int i = start; i < Pts.Count; i++)
+            {
+                if (Fine(Pts[i])) continue;
+                string owner = Core.FeatureRegistry.Current ?? "other";
+                _brokenBy.TryGetValue(owner, out int c);
+                _brokenBy[owner] = c + 1;
+                if (_brokenSample == null) _brokenSample = $"{owner} point {i - start} of {Pts.Count - start} at {Pts[i]}";
+                Pts.RemoveRange(start, Pts.Count - start);
+                return true;
+            }
+            return false;
+        }
+
+        private static void ReportBroken()
+        {
+            if (_brokenBy.Count == 0 || Time.unscaledTime < _brokenLogAt) return;
+            _brokenLogAt = Time.unscaledTime + 10f;
+            var sb = new System.Text.StringBuilder("World lines: refused lines with NaN or runaway points from ");
+            bool first = true;
+            foreach (var kv in _brokenBy) { sb.Append(first ? "" : ", ").Append(kv.Key).Append(" (").Append(kv.Value).Append(')'); first = false; }
+            sb.Append("; first: ").Append(_brokenSample);
+            Core.Log.Warn(sb.ToString());
+            _brokenBy.Clear();
+            _brokenSample = null;
         }
 
         private static readonly List<Vector3> Pts = new List<Vector3>(8192);
@@ -53,7 +88,8 @@ namespace Bliss.Render
             int s = Pts.Count;
             Pts.Add(a);
             Pts.Add(b);
-            Runs.Add(new Run { Start = s, Count = 2, Color = color, Width = widthPx, Hidden = hiddenAlpha });
+            if (Refuse(s)) return;
+            Runs.Add(new Run { Start = s, Count = 2, Color = color, Width = widthPx, Hidden = hiddenAlpha, Owner = Core.FeatureRegistry.Current });
         }
 
         public static void Polyline(List<Vector3> pts, Color32 color, float widthPx = 1.2f, float hiddenAlpha = 1f, bool closed = false, bool smooth = false)
@@ -61,7 +97,8 @@ namespace Bliss.Render
             if (pts.Count < 2) return;
             int s = Pts.Count;
             Pts.AddRange(pts);
-            Runs.Add(new Run { Start = s, Count = pts.Count, Color = color, Width = widthPx, Hidden = hiddenAlpha, Closed = closed && pts.Count > 2, Smooth = smooth });
+            if (Refuse(s)) return;
+            Runs.Add(new Run { Start = s, Count = pts.Count, Color = color, Width = widthPx, Hidden = hiddenAlpha, Closed = closed && pts.Count > 2, Smooth = smooth, Owner = Core.FeatureRegistry.Current });
         }
 
         public static void Circle(Vector3 center, Vector3 normal, float radius, Color32 color,
@@ -76,7 +113,8 @@ namespace Bliss.Render
                 float t = i * 2f * Mathf.PI / segments;
                 Pts.Add(center + (u * Mathf.Cos(t) + v * Mathf.Sin(t)) * radius);
             }
-            Runs.Add(new Run { Start = s, Count = segments, Color = color, Width = widthPx, Hidden = hiddenAlpha, Closed = true });
+            if (Refuse(s)) return;
+            Runs.Add(new Run { Start = s, Count = segments, Color = color, Width = widthPx, Hidden = hiddenAlpha, Closed = true, Owner = Core.FeatureRegistry.Current });
         }
 
         public static void WireSphere(Vector3 center, float radius, Color32 color, int rings = 12, int meridians = 16,
@@ -116,6 +154,7 @@ namespace Bliss.Render
         internal static void Draw()
         {
             SegmentCount = 0;
+            ReportBroken();
             var cam = GameCamera.Current;
             if (_layer == null || cam == null || Runs.Count == 0) return;
 
@@ -128,7 +167,11 @@ namespace Bliss.Render
             if (Time.frameCount != _cacheFrame) { _cacheFrame = Time.frameCount; PruneCache(); }
 
             using (_layer.Use())
-                foreach (var r in Runs) DrawRun(r);
+                foreach (var r in Runs)
+                {
+                    DrawLayer.SetOwner(r.Owner ?? "world lines");
+                    DrawRun(r);
+                }
         }
 
         private static void DrawRun(Run r)

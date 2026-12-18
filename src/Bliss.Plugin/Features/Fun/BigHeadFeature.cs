@@ -44,7 +44,7 @@ namespace Bliss.Features.Fun
 
         public override void LateUpdate()
         {
-            if (!_cfg.Enabled || !GameState.InRaid) { RestoreAll(); return; }
+            if (!_cfg.Enabled || !GameState.InRaid || GameState.Panic) { RestoreAll(); return; }
             try
             {
                 var me = GameState.Local;

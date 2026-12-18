@@ -44,6 +44,8 @@ namespace Bliss.Features.World
         {
             public Transform T;
             public string Name, Kind;
+            public string Label;
+            public int LabelMeters;
             public State State;
             public ExfiltrationPoint Point;
             public TransitPoint Transit;
@@ -167,8 +169,9 @@ namespace Bliss.Features.World
             var font = Fonts.For(TextScope.Exfils, Weight.SemiBold);
             float size = font == Weight.Pixel ? Fonts.PixelSize : 11f;
 
-            foreach (var e in _entries)
+            for (int i = 0; i < _entries.Count; i++)
             {
+                var e = _entries[i];
                 if (e.T == null) continue;
                 State state = e.State;
                 if (e.Point != null) { try { state = StateOf(e.Point.Status); } catch { } }
@@ -178,7 +181,14 @@ namespace Bliss.Features.World
                 if (!GameCamera.WorldToScreen(pos, out var s) || GameCamera.InScopeLens(s)) continue;
                 float d = Vector3.Distance(eye, pos);
                 Color32 c = state == State.Open ? _cfg.Color : state == State.Requirement ? _cfg.RequirementColor : _cfg.ClosedColor;
-                Text2D.Draw(e.Name + " - " + e.Kind + " (" + Mathf.RoundToInt(d) + "m)", s, size, c, TextAlignmentOptions.Center, font);
+                int m = Mathf.RoundToInt(d);
+                if (e.Label == null || m != e.LabelMeters)
+                {
+                    e.Label = e.Name + " - " + e.Kind + " (" + m + "m)";
+                    e.LabelMeters = m;
+                    _entries[i] = e;
+                }
+                Text2D.Draw(e.Label, s, size, c, TextAlignmentOptions.Center, font);
             }
         }
 

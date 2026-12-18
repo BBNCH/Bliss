@@ -140,13 +140,18 @@ namespace Bliss.Features.Hud
                     Overlay2D.FilledCircle(pos, _cfg.Dot, col);
                     if (s.Visible) Overlay2D.Circle(pos, _cfg.Dot + 1.5f, new Color(1f, 1f, 1f, 0.9f), 1.25f, 0, false);
                     if (_cfg.Distances)
-                        Text2D.Draw(Mathf.RoundToInt(dist).ToString(), pos, Mathf.Max(6f, _cfg.Dot * 1.1f), Color.white,
+                        Text2D.Draw(Number(Mathf.RoundToInt(dist)), pos, Mathf.Max(6f, _cfg.Dot * 1.1f), Color.white,
                             TMPro.TextAlignmentOptions.Center, font);
                 }
             }
         }
 
         private static Color WithAlpha(Color c, float a) { c.a *= a; return c; }
+
+        private static readonly string[] _numbers = new string[2000];
+
+        private static string Number(int n) =>
+            n >= 0 && n < _numbers.Length ? _numbers[n] ?? (_numbers[n] = n.ToString()) : n.ToString();
 
         private static Color ColorOf(PlayerKind k)
         {

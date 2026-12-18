@@ -357,6 +357,7 @@ namespace Bliss.Features.Movement
             ui.Toggle("No inertia", ref _cfg.NoInertia);
             ui.Tip("Nothing slows you down");
             ui.Toggle("No slowdown", ref _cfg.NoSlowdown);
+            ui.Tip("Falls never hurt you");
             ui.Toggle("No fall damage", ref _cfg.NoFallDamage);
             ui.Tip("Bots can't hear you move");
             ui.Toggle("Silent steps", ref _cfg.SilentSteps, ref _cfg.SilentKey);

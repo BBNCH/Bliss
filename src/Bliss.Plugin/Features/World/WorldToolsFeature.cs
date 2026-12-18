@@ -17,11 +17,6 @@ namespace Bliss.Features.World
     {
         public sealed class Config
         {
-            public bool Fullbright;
-            public KeyCode FullbrightKey = KeyCode.None;
-            public float Brightness = 50f;
-            public float Ambient = 0f;
-
             public bool TimeLock;
             public KeyCode TimeKey = KeyCode.None;
             public float Hour = 12f;
@@ -36,8 +31,6 @@ namespace Bliss.Features.World
 
             public bool Stationary;
             public float StationarySpeed = 1.6f;
-
-            public bool NoAfk;
         }
 
         private static readonly Config _cfg = new Config();
@@ -50,11 +43,9 @@ namespace Bliss.Features.World
 
         public override void ListActive(List<string> into)
         {
-            if (_cfg.Fullbright) into.Add("fullbright");
             if (_cfg.UnlockDoors) into.Add("unlock doors");
             if (_cfg.AutoOpen) into.Add("auto open doors");
             if (_cfg.Stationary) into.Add("unmount stationary");
-            if (_cfg.NoAfk) into.Add("anti-afk");
         }
 
         // Setup
@@ -77,8 +68,6 @@ namespace Bliss.Features.World
             Patch(typeof(StationaryPlayerState), "Enter", postfix: nameof(StationaryEnterPostfix));
             Patch(typeof(StationaryPlayerState), "ManualAnimatorMoveUpdate", postfix: nameof(StationaryMovePostfix));
             Patch(typeof(StationaryPlayerState), "Exit", postfix: nameof(StationaryExitPostfix));
-            Patch(typeof(AFKMonitor), "TryQuitApplication", prefix: nameof(AfkPrefix));
-            Patch(typeof(AFKMonitor), "QuitApplication", prefix: nameof(AfkPrefix));
         }
 
         private static void Patch(Type type, string method, string prefix = null, string postfix = null)
@@ -100,7 +89,6 @@ namespace Bliss.Features.World
 
         public override void Update()
         {
-            Hotkey.Toggle(_cfg.FullbrightKey, ref _cfg.Fullbright, "Fullbright");
             if (Hotkey.Down(_cfg.DoorsKey))
             {
                 bool on = !(_cfg.UnlockDoors || _cfg.AutoOpen);
@@ -114,86 +102,12 @@ namespace Bliss.Features.World
             UpdateSwitches();
         }
 
-        public override void LateUpdate()
-        {
-            UpdateFullbright();
-        }
-
         private void ResetRaid()
         {
-            LightOff();
-            AmbientOff();
-            _doors.Clear(); _switches.Clear(); _opened.Clear(); _brokenSwitches.Clear();
+            _doors.Clear(); _switches.Clear(); _opened.Clear(); _brokenSwitches.Clear(); _pressed.Clear();
             _objectsFound = false; _nextObjects = 0f;
             _switchUntil = 0f;
             Drop();
-        }
-
-        // Fullbright
-
-        private const float FullIntensity = 0.6f;
-        private Light _light;
-        private TOD_Sky _ambientSky;
-        private float _dayAmbient, _nightAmbient;
-
-        private void UpdateFullbright()
-        {
-            var cam = GameCamera.Current;
-            bool want = _cfg.Fullbright && Allowed && cam != null;
-            try
-            {
-                if (!want) { LightOff(); AmbientOff(); return; }
-                if (_light == null)
-                {
-                    var go = new GameObject("Bliss.Fullbright");
-                    UnityEngine.Object.DontDestroyOnLoad(go);
-                    _light = go.AddComponent<Light>();
-                    _light.type = LightType.Directional;
-                    _light.shadows = LightShadows.None;
-                    _light.color = new Color(1f, 0.97f, 0.92f);
-                    _light.renderMode = LightRenderMode.ForcePixel;
-                }
-                _light.intensity = Mathf.Clamp(_cfg.Brightness, 0f, 100f) / 100f * FullIntensity;
-                _light.transform.rotation = GameCamera.FillLightRotation(cam);
-
-                if (_cfg.Ambient > 0.5f) AmbientOn();
-                else AmbientOff();
-            }
-            catch (Exception ex) { Log.ErrorOnce("worldtools.fullbright", ex); LightOff(); }
-        }
-
-        private void LightOff()
-        {
-            if (_light != null) UnityEngine.Object.Destroy(_light.gameObject);
-            _light = null;
-        }
-
-        private void AmbientOn()
-        {
-            var sky = AtmosphereFeature.Sky();
-            if (sky == null || sky.Day == null || sky.Night == null) return;
-            if (_ambientSky != sky)
-            {
-                AmbientOff();
-                _ambientSky = sky;
-                _dayAmbient = sky.Day.AmbientMultiplier;
-                _nightAmbient = sky.Night.AmbientMultiplier;
-            }
-            float k = 1f + Mathf.Clamp(_cfg.Ambient, 0f, 100f) / 100f * 4f;
-            sky.Day.AmbientMultiplier = _dayAmbient * k;
-            sky.Night.AmbientMultiplier = Mathf.Max(_nightAmbient, 0.2f) * k;
-        }
-
-        private void AmbientOff()
-        {
-            if (_ambientSky == null) return;
-            try
-            {
-                if (_ambientSky.Day != null) _ambientSky.Day.AmbientMultiplier = _dayAmbient;
-                if (_ambientSky.Night != null) _ambientSky.Night.AmbientMultiplier = _nightAmbient;
-            }
-            catch { }
-            _ambientSky = null;
         }
 
         // Doors and switches
@@ -201,6 +115,7 @@ namespace Bliss.Features.World
         private readonly List<Door> _doors = new List<Door>(256);
         private readonly List<Switch> _switches = new List<Switch>(32);
         private readonly HashSet<Switch> _brokenSwitches = new HashSet<Switch>();
+        private readonly HashSet<Switch> _pressed = new HashSet<Switch>();
         private readonly Dictionary<WorldInteractiveObject, float> _opened = new Dictionary<WorldInteractiveObject, float>();
         private bool _objectsFound;
         private float _nextObjects, _nextDoors, _switchUntil, _nextSwitch;
@@ -285,6 +200,7 @@ namespace Bliss.Features.World
         {
             if (!Allowed) { MenuSystem.Toast("Not in a raid (or other players present)"); return; }
             _switched = 0;
+            _pressed.Clear();
             _switchUntil = Time.unscaledTime + 20f;
             _nextSwitch = 0f;
             MenuSystem.Toast("Turning on switches...");
@@ -304,9 +220,10 @@ namespace Bliss.Features.World
                 {
                     if (s == null || !s.gameObject.activeInHierarchy) continue;
                     if (s.DoorState != EDoorState.Shut) continue;
-                    if (_brokenSwitches.Contains(s)) continue;
+                    if (_brokenSwitches.Contains(s) || _pressed.Contains(s)) continue;
                     try
                     {
+                        _pressed.Add(s);
                         s.Interact(new InteractionResult(EInteractionType.Open));
                         turned++;
                     }
@@ -408,15 +325,6 @@ namespace Bliss.Features.World
             if (ReferenceEquals(_carryState, __instance)) Drop();
         }
 
-        // AFK timer
-
-        private static bool AfkPrefix()
-        {
-            if (!_cfg.NoAfk) return true;
-            Log.Detail("World tools: AFK quit skipped");
-            return false;
-        }
-
         internal static bool TakeLegacy(out bool timeLock, out KeyCode timeKey, out float hour, out bool noRain, out bool noFog, out bool clearSky)
         {
             timeLock = _cfg.TimeLock; timeKey = _cfg.TimeKey; hour = _cfg.Hour;
@@ -432,16 +340,6 @@ namespace Bliss.Features.World
         public override void DrawMenu(Ui ui)
         {
             ui.Separator();
-            ui.Tip("Lights up whatever you look at");
-            ui.Toggle("Fullbright", ref _cfg.Fullbright, ref _cfg.FullbrightKey);
-            using (ui.Disabled(!_cfg.Fullbright))
-            {
-                ui.Slider("Brightness", ref _cfg.Brightness, 10f, 100f, 0, "%");
-                ui.Tip("Brighter sky light too (night maps)");
-                ui.Slider("Ambient boost", ref _cfg.Ambient, 0f, 100f, 0, "%");
-            }
-
-            ui.Separator();
             ui.Tip("Locked doors unlock as you walk up");
             ui.Toggle("Unlock doors", ref _cfg.UnlockDoors, ref _cfg.DoorsKey);
             ui.Tip("Doors open as you walk up");
@@ -454,8 +352,6 @@ namespace Bliss.Features.World
             ui.Tip("Turn fully and walk with mounted guns");
             ui.Toggle("Unmount stationary weapons", ref _cfg.Stationary);
             using (ui.Disabled(!_cfg.Stationary)) ui.Slider("Walk speed", ref _cfg.StationarySpeed, 0.5f, 4f, 1, " m/s");
-            ui.Tip("Menus no longer quit after idling");
-            ui.Toggle("Disable AFK timer", ref _cfg.NoAfk);
         }
     }
 }

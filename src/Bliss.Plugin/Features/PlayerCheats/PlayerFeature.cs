@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using Bliss.Core;
 using Bliss.Game;
 using Bliss.Menu;
 using EFT;
+using EFT.Ballistics;
 using EFT.HealthSystem;
 using HarmonyLib;
 using UnityEngine;
@@ -54,6 +56,8 @@ namespace Bliss.Features.PlayerCheats
                 n += PatchAll(fe, "HardShake", nameof(ForcePrefix));
             }
             else Log.Error("Player: ForceEffector not found; no aim punch won't stop explosion shakes");
+            _healthChanged = AccessTools.Field(hc, "HealthChangedEvent");
+            if (_healthChanged == null) Log.Error("Player: HealthChangedEvent not found; perfect state leaves black limb penalties");
             Log.Detail($"Player: {n} methods patched");
         }
 
@@ -125,6 +129,7 @@ namespace Bliss.Features.PlayerCheats
         // Frame
 
         private float _nextHeal;
+        private static FieldInfo _healthChanged;
 
         public override void Update()
         {
@@ -146,7 +151,11 @@ namespace Bliss.Features.PlayerCheats
                 {
                     hc.RemoveNegativeEffects(part);
                     var v = hc.GetBodyPartHealth(part, false);
-                    if (v.Current < v.Maximum) hc.FullRestoreBodyPart(part);
+                    if (v.Current >= v.Maximum) continue;
+                    float missing = v.Maximum - v.Current;
+                    if (!hc.IsBodyPartDestroyed(part)) { hc.ChangeHealth(part, missing, DamageHelper.Existence); continue; }
+                    hc.FullRestoreBodyPart(part);
+                    (_healthChanged?.GetValue(hc) as Action<EBodyPart, float, DamageInfo>)?.Invoke(part, missing, DamageHelper.Existence);
                 }
             }
             catch (Exception ex) { Log.ErrorOnce("player.perfect", ex); }

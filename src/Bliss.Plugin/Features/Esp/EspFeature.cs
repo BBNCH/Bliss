@@ -494,8 +494,8 @@ namespace Bliss.Features.Esp
                 ui.ColorPicker("Distance", ref _cfg.DistanceColor);
                 ui.ColorPicker("Aiming", ref _cfg.AimingColor);
                 ui.ColorPicker("Weapon", ref _cfg.WeaponColor);
-                ui.ColorPicker("Box", ref _cfg.BoxColor);
-                ui.ColorPicker("Skeleton", ref _cfg.SkeletonColor);
+                ui.ColorPicker("Box color", ref _cfg.BoxColor);
+                ui.ColorPicker("Skeleton color", ref _cfg.SkeletonColor);
                 ui.ColorPicker("Aim line color", ref _cfg.AimLineColor);
                 ui.ColorPicker("Arrow, visible", ref _cfg.ArrowVisible);
                 ui.ColorPicker("Arrow, hidden", ref _cfg.ArrowHidden);

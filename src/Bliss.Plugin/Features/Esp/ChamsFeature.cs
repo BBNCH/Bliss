@@ -528,6 +528,12 @@ namespace Bliss.Features.Esp
             return w;
         }
 
+        public static void Release(Component p)
+        {
+            try { _instance?.Forget(p); }
+            catch (Exception ex) { Log.ErrorOnce("chams.release", ex); }
+        }
+
         private void Forget(Component p)
         {
             if (p != null && _players.TryGetValue(p, out var t))

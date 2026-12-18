@@ -29,7 +29,7 @@ namespace Bliss.Features.Loot
         public override string Id => "inventorytools";
         public override object Settings => _cfg;
         public override string MenuCard => "Loot";
-        public override int MenuOrder => 20;
+        public override int MenuOrder => 30;
 
         private static bool Allowed => GameState.InRaid && GameState.CombatAllowed;
 

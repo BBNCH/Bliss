@@ -8,6 +8,7 @@ using Bliss.Render;
 using EFT;
 using HarmonyLib;
 using UnityEngine;
+using Z = EBodyPartColliderType;
 
 namespace Bliss.Features.Aim
 {
@@ -22,6 +23,13 @@ namespace Bliss.Features.Aim
         [Flags]
         public enum Kinds { Pmc = 1, Scav = 2, Boss = 4, Raider = 8, Cultist = 16, Players = 32 }
 
+        [Flags]
+        public enum Part
+        {
+            Head = 1, Eyes = 2, Jaw = 4, Ears = 8, Neck = 16, Chest = 32, ChestSides = 64, Stomach = 128, Pelvis = 256,
+            Shoulders = 512, UpperArms = 1024, Forearms = 2048, Thighs = 4096, Calves = 8192, LeastArmor = 16384,
+        }
+
         public sealed class Config
         {
             public float Fov = 8f;
@@ -30,9 +38,11 @@ namespace Bliss.Features.Aim
             public float FovWidth = 1.2f;
             public int Targets = (int)(Kinds.Pmc | Kinds.Scav | Kinds.Boss | Kinds.Raider | Kinds.Cultist | Kinds.Players);
             public float MaxDistance = 400f;
+            public int AimbotBones = (int)Part.Head;
             public AimBone Bone = AimBone.Head;
             public bool BodyAim;
             public KeyCode BodyAimKey = KeyCode.None;
+            public int BodyAimBones = (int)Part.Chest;
             public BodyPart BodyBone = BodyPart.Chest;
             public float BodyIfHelmet;
             public Priority Priority = Priority.Crosshair;
@@ -51,10 +61,6 @@ namespace Bliss.Features.Aim
 
             public bool SilentAim;
             public KeyCode SilentAimKey = KeyCode.None;
-
-            public bool NoRecoil;
-            public KeyCode NoRecoilKey = KeyCode.None;
-            public float RecoilReduction;
         }
 
         private static Config _cfg = new Config();
@@ -94,8 +100,6 @@ namespace Bliss.Features.Aim
             if (_cfg.Aimbot != Mode.Off) into.Add("aimbot");
             if (_cfg.SilentAim) into.Add("silent aim");
             if (_cfg.BodyAim && (_cfg.Aimbot != Mode.Off || _cfg.SilentAim)) into.Add("body aim");
-            if (_cfg.NoRecoil) into.Add("no recoil");
-            else if (_cfg.RecoilReduction > 0.5f) into.Add("recoil -" + Mathf.RoundToInt(_cfg.RecoilReduction) + "%");
         }
 
         private bool AnyAim => _cfg.Aimbot != Mode.Off || _cfg.SilentAim;
@@ -113,8 +117,6 @@ namespace Bliss.Features.Aim
                 else Plugin.Harmony.Patch(ignored, postfix: new HarmonyMethod(typeof(AimFeature), nameof(OwnCapsulePostfix)));
             }
             catch (Exception ex) { Log.ErrorOnce("aim.patch.ignored", ex); }
-            Patch(typeof(EFT.Animations.NewRecoil.NewRecoilShotEffect), "AddRecoilForce", nameof(NewRecoilPrefix));
-            Patch(typeof(EFT.Animations.OldRecoilShotEffect), "AddRecoilForce", nameof(OldRecoilPrefix));
         }
 
         private static void Patch(Type type, string method, string prefix)
@@ -133,7 +135,6 @@ namespace Bliss.Features.Aim
 
         public override void Update()
         {
-            Hotkey.Toggle(_cfg.NoRecoilKey, ref _cfg.NoRecoil, "No recoil");
             Hotkey.Toggle(_cfg.BodyAimKey, ref _cfg.BodyAim, "Body aim");
             Hotkey.Toggle(_cfg.SilentAimKey, ref _cfg.SilentAim, "Silent aim");
 
@@ -149,9 +150,15 @@ namespace Bliss.Features.Aim
             }
 
             if (GameState.InRaid) _raidLeftovers = true;
-            else if (_raidLeftovers) { _raidLeftovers = false; Ballistics.Clear(); }
+            else if (_raidLeftovers) { _raidLeftovers = false; Ballistics.Clear(); ArmorZones.Clear(); }
 
-            if (!Allowed || !AnyAim) { SetTarget(null); ClearSilent(); FovRadiusPx = 0f; if (_evals.Count > 0) _evals.Clear(); return; }
+            if (!Allowed || !AnyAim)
+            {
+                SetTarget(null); ClearSilent(); FovRadiusPx = 0f;
+                if (_evals.Count > 0) _evals.Clear();
+                if (_aimbotEvals.Count > 0) _aimbotEvals.Clear();
+                return;
+            }
 
             try
             {
@@ -192,37 +199,43 @@ namespace Bliss.Features.Aim
             CameraOverride.GamePose(cam, out var origin, out var rot);
             Vector3 fwd = rot * Vector3.forward;
             _wallBudget = WallBudget;
-            SelectMain(origin, fwd);
+            bool aimbot = _cfg.Aimbot != Mode.Off;
+            SelectMain(origin, fwd, aimbot);
 
             float sfov = SilentFov != null ? SilentFov() : 0f;
             var filter = SilentFilter;
             bool wall = AutoWall && _cfg.VisibleOnly;
             bool mainOk = Target != null && _haveAimPoint && (filter == null || SilentOk(filter, FindState(Target)));
-            if (!_cfg.SilentAim) ClearSilent();
-            else if (mainOk) SetSilent(Target, _aim);
-            else if (sfov > _cfg.Fov || filter != null || wall)
+            if (!_cfg.SilentAim) { ClearSilent(); return; }
+            if (mainOk && !aimbot) { SetSilent(Target, _aim); return; }
+            if (mainOk)
+            {
+                var cur = FindState(Target);
+                if (cur != null && Evaluate(cur, origin, fwd, false, false, out var own)) { SetSilent(Target, own); return; }
+            }
+            if (aimbot || sfov > _cfg.Fov || filter != null || wall)
             {
                 float fov = Mathf.Max(sfov, _cfg.Fov);
-                var best = Pick(origin, fwd, fov, false, out var spot, filter);
-                if (best == null && wall) best = Pick(origin, fwd, fov, true, out spot, filter);
+                var best = Pick(origin, fwd, fov, false, false, out var spot, filter);
+                if (best == null && wall) best = Pick(origin, fwd, fov, true, false, out spot, filter);
                 if (best != null) SetSilent(best.Player, spot); else ClearSilent();
             }
             else ClearSilent();
         }
 
-        private void SelectMain(Vector3 origin, Vector3 fwd)
+        private void SelectMain(Vector3 origin, Vector3 fwd, bool aimbot)
         {
             if (_cfg.LockTarget && _aimbotActive && Target != null)
             {
                 var cur = FindState(Target);
-                if (cur != null && Eligible(cur) && Evaluate(cur, origin, fwd, false, out var kept) && kept.Angle <= _cfg.Fov * 1.5f)
+                if (cur != null && Eligible(cur) && Evaluate(cur, origin, fwd, false, aimbot, out var kept) && kept.Angle <= _cfg.Fov * 1.5f)
                 {
                     _aim = kept; _haveAimPoint = true;
                     return;
                 }
             }
 
-            var best = Pick(origin, fwd, _cfg.Fov, false, out var spot);
+            var best = Pick(origin, fwd, _cfg.Fov, false, aimbot, out var spot);
             SetTarget(best?.Player);
             _aim = spot;
             _haveAimPoint = best != null;
@@ -237,7 +250,7 @@ namespace Bliss.Features.Aim
             try { return filter(s); } catch (Exception ex) { Log.ErrorOnce("aim.silentfilter", ex); return true; }
         }
 
-        private PlayerState Pick(Vector3 origin, Vector3 fwd, float fov, bool wall, out Spot bestSpot, Func<PlayerState, bool> filter = null)
+        private PlayerState Pick(Vector3 origin, Vector3 fwd, float fov, bool wall, bool aimbot, out Spot bestSpot, Func<PlayerState, bool> filter = null)
         {
             PlayerState best = null;
             float bestScore = float.MaxValue;
@@ -260,7 +273,7 @@ namespace Bliss.Features.Aim
             {
                 if (kv.Key >= bestScore) break;
                 var s = kv.Value;
-                if (!Evaluate(s, origin, fwd, wall, out var spot) || spot.Angle > fov) continue;
+                if (!Evaluate(s, origin, fwd, wall, aimbot, out var spot) || spot.Angle > fov) continue;
                 float score = byDistance ? s.Distance : spot.Angle;
                 if (score < bestScore) { bestScore = score; best = s; bestSpot = spot; }
             }
@@ -290,19 +303,21 @@ namespace Bliss.Features.Aim
         }
 
         private readonly Dictionary<Player, Eval> _evals = new Dictionary<Player, Eval>();
+        private readonly Dictionary<Player, Eval> _aimbotEvals = new Dictionary<Player, Eval>();
 
         private static float BlockedFor(PlayerState s) =>
             0.05f + Mathf.Clamp(s.Distance - 30f, 0f, 120f) / 1200f + UnityEngine.Random.value * 0.02f;
         private const float WallRecheck = 0.1f;
 
-        private bool Evaluate(PlayerState s, Vector3 origin, Vector3 fwd, bool wall, out Spot spot)
+        private bool Evaluate(PlayerState s, Vector3 origin, Vector3 fwd, bool wall, bool aimbot, out Spot spot)
         {
             int frame = Time.frameCount;
             float now = Time.time;
-            bool have = _evals.TryGetValue(s.Player, out var e), store = false;
+            var evals = aimbot ? _aimbotEvals : _evals;
+            bool have = evals.TryGetValue(s.Player, out var e), store = false;
             if (!have || !(e.Frame == frame || (!e.Ok && now < e.BlockedUntil)))
             {
-                e.Ok = AimPointFor(s, origin, fwd, out e.Spot);
+                e.Ok = AimPointFor(s, origin, fwd, aimbot, out e.Spot);
                 e.Frame = frame;
                 e.BlockedUntil = e.Ok ? 0f : now + BlockedFor(s);
                 store = true;
@@ -324,8 +339,8 @@ namespace Bliss.Features.Aim
 
             if (store)
             {
-                if (_evals.Count > 256) _evals.Clear();
-                _evals[s.Player] = e;
+                if (evals.Count > 256) evals.Clear();
+                evals[s.Player] = e;
             }
             if (e.Ok) { spot = e.Spot; return true; }
             spot = e.WallSpot;
@@ -354,32 +369,36 @@ namespace Bliss.Features.Aim
             return (_cfg.Targets & (int)bit) != 0;
         }
 
+        private static bool BodyAimOn(PlayerState s) =>
+            _cfg.BodyAim && (_cfg.BodyIfHelmet < 0.5f || s.HeadArmorClass >= Mathf.RoundToInt(_cfg.BodyIfHelmet));
+
         private static AimBone WantedBone(PlayerState s)
         {
-            if (_cfg.BodyAim && (_cfg.BodyIfHelmet < 0.5f || s.HeadArmorClass >= Mathf.RoundToInt(_cfg.BodyIfHelmet)))
-                return AimBone.Chest + (int)_cfg.BodyBone;
+            if (BodyAimOn(s)) return AimBone.Chest + (int)_cfg.BodyBone;
             return _cfg.Bone;
         }
 
-        private static Bone? OverrideFor(PlayerState s)
+        private static Bone? OverrideFor(PlayerState s, bool aimbot)
         {
             Bone? over = null;
             try { over = BoneOverride?.Invoke(s); } catch (Exception ex) { Log.ErrorOnce("aim.override", ex); }
             return over;
         }
 
-        private bool AimPointFor(PlayerState s, Vector3 origin, Vector3 fwd, out Spot spot)
+        private bool AimPointFor(PlayerState s, Vector3 origin, Vector3 fwd, bool aimbot, out Spot spot)
         {
             spot = default;
             spot.Angle = float.MaxValue;
 
-            Bone? over = OverrideFor(s);
+            Bone? over = OverrideFor(s, aimbot);
             if (over.HasValue)
             {
                 Vector3 c = Hitboxes.Center(s, over.Value);
                 if (!_cfg.VisibleOnly || Visible(origin, c)) return Done(s, origin, fwd, over.Value, c, c, ref spot);
                 if (Multipoint && EdgeOf(s, origin, over.Value, out var ep, out var ec)) return Done(s, origin, fwd, over.Value, ep, ec, ref spot);
             }
+
+            if (aimbot) return PartPoint(s, origin, fwd, ref spot);
 
             AimBone bone = WantedBone(s);
             if (bone == AimBone.Nearest)
@@ -451,6 +470,133 @@ namespace Bliss.Features.Aim
         {
             pos = Hitboxes.Center(s, b);
             return Visible(origin, pos);
+        }
+
+        private const int HeadParts = (int)(Part.Head | Part.Eyes | Part.Jaw | Part.Ears | Part.Neck);
+        private const int AllParts = (int)Part.LeastArmor - 1;
+        private static readonly Bone[] Areas =
+        {
+            Bone.Head, Bone.Head, Bone.Head, Bone.Head, Bone.Neck, Bone.Spine3, Bone.Spine3, Bone.Spine1, Bone.Pelvis,
+            Bone.Spine3, Bone.Spine3, Bone.Spine3, Bone.Pelvis, Bone.Pelvis,
+        };
+
+        private struct Cand
+        {
+            public Bone Bone;
+            public Vector3 Pos;
+            public float Armor, Angle;
+            public bool Outside;
+        }
+
+        private static readonly List<Cand> _parts = new List<Cand>(24);
+        private static readonly Comparison<Cand> ByAngle = (a, b) => a.Angle.CompareTo(b.Angle);
+        private static readonly Comparison<Cand> ByArmor = (a, b) =>
+            a.Outside != b.Outside ? a.Outside.CompareTo(b.Outside)
+            : a.Armor != b.Armor ? a.Armor.CompareTo(b.Armor)
+            : a.Angle.CompareTo(b.Angle);
+        private static Vector3 _partOrigin, _partFwd;
+        private static float[] _partArmor;
+
+        internal static int PartsFrom(string old)
+        {
+            switch (old)
+            {
+                case "Neck": return (int)Part.Neck;
+                case "Chest": return (int)Part.Chest;
+                case "Stomach": return (int)Part.Stomach;
+                case "Pelvis": return (int)Part.Pelvis;
+                case "Nearest": return (int)(Part.Head | Part.Neck | Part.Chest | Part.Stomach | Part.Pelvis);
+                default: return (int)Part.Head;
+            }
+        }
+
+        private static int WantedParts(PlayerState s)
+        {
+            int m = BodyAimOn(s) ? _cfg.BodyAimBones : _cfg.AimbotBones;
+            if ((m & AllParts) == 0) m = (m & (int)Part.LeastArmor) != 0 ? m | AllParts : (int)Part.Head;
+            return m;
+        }
+
+        private bool PartPoint(PlayerState s, Vector3 origin, Vector3 fwd, ref Spot spot)
+        {
+            int m = WantedParts(s);
+            bool least = (m & (int)Part.LeastArmor) != 0;
+            _partOrigin = origin; _partFwd = fwd;
+            _partArmor = least && s.Player != null ? ArmorZones.Of(s.Player) : null;
+            bool back = least && Behind(s, origin);
+            _parts.Clear();
+
+            if (Has(m, Part.Head)) Add(Bone.Head, Hitboxes.Center(s, Bone.Head), Z.HeadCommon, Z.ParietalHead, back ? Z.BackHead : Z.None);
+            if (Has(m, Part.Eyes)) AddZone(s, Z.Eyes);
+            if (Has(m, Part.Jaw)) AddZone(s, Z.Jaw);
+            if (Has(m, Part.Ears)) AddZone(s, Z.Ears);
+            if (Has(m, Part.Neck)) Add(Bone.Neck, Hitboxes.Center(s, Bone.Neck), back ? Z.NeckBack : Z.NeckFront);
+            if (Has(m, Part.Chest)) Add(Bone.Spine3, Hitboxes.Center(s, Bone.Spine3), back ? Z.SpineTop : Z.RibcageUp);
+            if (Has(m, Part.ChestSides)) { AddZone(s, Z.LeftSideChestUp); AddZone(s, Z.RightSideChestUp); }
+            if (Has(m, Part.Stomach)) Add(Bone.Spine1, Hitboxes.Center(s, Bone.Spine1), back ? Z.SpineDown : Z.RibcageLow);
+            if (Has(m, Part.Pelvis)) Add(Bone.Pelvis, Hitboxes.Center(s, Bone.Pelvis), back ? Z.PelvisBack : Z.Pelvis);
+            if (Has(m, Part.Shoulders))
+            {
+                Add(Bone.LUpperarm, Hitboxes.EndOf(s, Bone.LUpperarm, Bone.LCollar, out _), Z.LeftUpperArm);
+                Add(Bone.RUpperarm, Hitboxes.EndOf(s, Bone.RUpperarm, Bone.RCollar, out _), Z.RightUpperArm);
+            }
+            if (Has(m, Part.UpperArms)) { AddBone(s, Bone.LUpperarm, Z.LeftUpperArm); AddBone(s, Bone.RUpperarm, Z.RightUpperArm); }
+            if (Has(m, Part.Forearms)) { AddBone(s, Bone.LForearm, Z.LeftForearm); AddBone(s, Bone.RForearm, Z.RightForearm); }
+            if (Has(m, Part.Thighs)) { AddBone(s, Bone.LThigh2, Z.LeftThigh); AddBone(s, Bone.RThigh2, Z.RightThigh); }
+            if (Has(m, Part.Calves)) { AddBone(s, Bone.LCalf, Z.LeftCalf); AddBone(s, Bone.RCalf, Z.RightCalf); }
+
+            _parts.Sort(least ? ByArmor : ByAngle);
+            foreach (var c in _parts)
+                if (!_cfg.VisibleOnly || Visible(origin, c.Pos)) return Done(s, origin, fwd, c.Bone, c.Pos, Hitboxes.Center(s, c.Bone), ref spot);
+
+            Bone area = AreaOf(m);
+            if (_cfg.Fallback)
+            {
+                if (TryBone(s, origin, area, out var ap)) return Done(s, origin, fwd, area, ap, ap, ref spot);
+                if (FallbackPoint(s, origin, area, out var fb, out var fp)) return Done(s, origin, fwd, fb, fp, fp, ref spot);
+            }
+            if (Multipoint && MultipointFallback(s, origin, area, _cfg.Fallback && _cfg.FallbackLimbs, out var xb, out var xp, out var xc))
+                return Done(s, origin, fwd, xb, xp, xc, ref spot);
+            return false;
+        }
+
+        private static bool Has(int m, Part p) => (m & (int)p) != 0;
+
+        private static void Add(Bone bone, Vector3 pos, Z a, Z b = Z.None, Z c = Z.None)
+        {
+            float armor = 0f;
+            if (_partArmor != null)
+                armor = Mathf.Round(Mathf.Max(ArmorZones.Get(_partArmor, a), Mathf.Max(ArmorZones.Get(_partArmor, b), ArmorZones.Get(_partArmor, c))));
+            float angle = Vector3.Angle(_partFwd, pos - _partOrigin);
+            _parts.Add(new Cand { Bone = bone, Pos = pos, Armor = armor, Angle = angle, Outside = angle > _cfg.Fov });
+        }
+
+        private static void AddBone(PlayerState s, Bone b, Z zone) => Add(b, Hitboxes.Center(s, b), zone);
+
+        private static void AddZone(PlayerState s, Z zone)
+        {
+            Bone b = Hitboxes.BoneOf(zone) ?? Bone.Head;
+            int n = Mathf.Max(1, Hitboxes.ZoneCount(s, zone));
+            for (int i = 0; i < n; i++) Add(b, Hitboxes.ZoneCenter(s, zone, i), zone);
+        }
+
+        private static Bone AreaOf(int m)
+        {
+            for (int i = 0; i < Areas.Length; i++)
+                if ((m & (1 << i)) != 0) return Areas[i];
+            return Bone.Head;
+        }
+
+        private static bool Behind(PlayerState s, Vector3 origin)
+        {
+            try
+            {
+                var t = s.Player.Transform;
+                Vector3 to = origin - t.position, f = t.forward;
+                to.y = 0f; f.y = 0f;
+                return Vector3.Dot(f, to) < 0f;
+            }
+            catch { return false; }
         }
 
         private static readonly Bone[] EdgeOrder = { Bone.Head, Bone.Spine3, Bone.Spine1, Bone.Pelvis };
@@ -535,7 +681,7 @@ namespace Bliss.Features.Aim
             var me = GameState.Local?.Transform?.Original;
 
             _wallOrder.Clear();
-            Bone? over = OverrideFor(s);
+            Bone? over = OverrideFor(s, false);
             if (over.HasValue) _wallOrder.Add(over.Value);
             var wanted = WantedBone(s);
             if (wanted != AimBone.Nearest && !_wallOrder.Contains(ToBone(wanted))) _wallOrder.Add(ToBone(wanted));
@@ -717,37 +863,6 @@ namespace Bliss.Features.Aim
             return turned;
         }
 
-        private static readonly AccessTools.FieldRef<EFT.Animations.NewRecoil.NewRecoilShotEffect, Player.FirearmController> NewFc =
-            Field<EFT.Animations.NewRecoil.NewRecoilShotEffect>();
-        private static readonly AccessTools.FieldRef<EFT.Animations.OldRecoilShotEffect, Player.FirearmController> OldFc =
-            Field<EFT.Animations.OldRecoilShotEffect>();
-
-        private static AccessTools.FieldRef<T, Player.FirearmController> Field<T>()
-        {
-            try { return AccessTools.FieldRefAccess<T, Player.FirearmController>("_firearmController"); }
-            catch (Exception ex) { Log.ErrorOnce("aim.recoilfield." + typeof(T).Name, ex); return null; }
-        }
-
-        private static bool NewRecoilPrefix(EFT.Animations.NewRecoil.NewRecoilShotEffect __instance, ref float incomingForce) =>
-            Recoil(NewFc != null ? NewFc(__instance) : null, ref incomingForce);
-
-        private static bool OldRecoilPrefix(EFT.Animations.OldRecoilShotEffect __instance, ref float incomingForce) =>
-            Recoil(OldFc != null ? OldFc(__instance) : null, ref incomingForce);
-
-        private static bool Recoil(Player.FirearmController fc, ref float force)
-        {
-            try
-            {
-                if ((!_cfg.NoRecoil && _cfg.RecoilReduction <= 0.5f) || fc == null || !GameState.CombatAllowed) return true;
-                var me = GameState.Local;
-                if (me == null || !ReferenceEquals(me.HandsController, fc)) return true;
-                if (_cfg.NoRecoil || _cfg.RecoilReduction >= 99.5f) return false;
-                force *= 1f - _cfg.RecoilReduction / 100f;
-            }
-            catch (Exception ex) { Log.ErrorOnce("aim.recoil", ex); }
-            return true;
-        }
-
         public override void Draw2D()
         {
             FovRadiusPx = 0f;
@@ -768,11 +883,25 @@ namespace Bliss.Features.Aim
 
         private static readonly string[] KindNames = { "PMCs", "Scavs", "Bosses", "Raiders", "Cultists", "Players" };
         private static readonly string[] ModeNames = { "Off", "Hold", "Toggle", "Always" };
+        private static readonly string[] PartNames =
+        {
+            "Head", "Eyes", "Jaw", "Ears", "Neck", "Chest", "Chest sides", "Stomach", "Pelvis",
+            "Shoulders", "Upper arms", "Forearms", "Thighs", "Calves", "Least armor",
+        };
 
         public static void DrawSilentAim(Ui ui)
         {
             ui.Tip("Shots turn onto the target wherever the gun points");
             ui.Toggle("Silent aim", ref _cfg.SilentAim, ref _cfg.SilentAimKey);
+            using (ui.Disabled(!_cfg.SilentAim))
+            {
+                ui.Enum("Silent bone", ref _cfg.Bone);
+                using (ui.Disabled(!_cfg.BodyAim))
+                {
+                    ui.Tip("Used while body aim is on");
+                    ui.Enum("Silent body part", ref _cfg.BodyBone);
+                }
+            }
         }
 
         public override void DrawMenu(Ui ui)
@@ -793,24 +922,18 @@ namespace Bliss.Features.Aim
                 ui.Tip("0 snaps onto the target, higher eases in");
                 ui.Slider("Smoothing", ref _cfg.Smoothing, 0f, 100f, 0, "%");
             }
-            ui.Tip("No kick and no climb");
-            ui.Toggle("No recoil", ref _cfg.NoRecoil, ref _cfg.NoRecoilKey);
-            using (ui.Disabled(_cfg.NoRecoil))
-            {
-                ui.Tip("How much recoil to remove");
-                ui.Slider("Recoil reduction", ref _cfg.RecoilReduction, 0f, 100f, 0, "%");
-            }
 
             ui.Separator();
             ui.Slider("FOV", ref _cfg.Fov, 1f, 60f, 1, "°");
             ui.Toggle("Show FOV circle", ref _cfg.ShowFov);
             using (ui.Disabled(!_cfg.ShowFov)) ui.ColorPicker("FOV color", ref _cfg.FovColor);
-            ui.Enum("Bone", ref _cfg.Bone);
-            ui.Tip("Aim at the body instead of the bone above");
+            ui.Tip("Least armor picks the checked part with the least armor");
+            ui.MultiSelect("Aimbot bones", ref _cfg.AimbotBones, PartNames);
+            ui.Tip("Aim at the body instead of the bones above");
             ui.Toggle("Body aim", ref _cfg.BodyAim, ref _cfg.BodyAimKey);
             using (ui.Disabled(!_cfg.BodyAim))
             {
-                ui.Enum("Body part", ref _cfg.BodyBone);
+                ui.MultiSelect("Body aim bones", ref _cfg.BodyAimBones, PartNames);
                 ui.Tip("Only against helmets of this class or higher (0 = always)");
                 ui.Slider("Only vs. helmet class", ref _cfg.BodyIfHelmet, 0f, 6f, 0, "");
             }

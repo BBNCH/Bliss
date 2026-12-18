@@ -60,7 +60,7 @@ namespace Bliss.Features.Cameras
         {
             try
             {
-                bool held = _cfg.Enabled && GameState.InRaid && !MenuSystem.IsOpen && Hotkey.Held(_cfg.Key);
+                bool held = _cfg.Enabled && GameState.InRaid && !GameState.Panic && !MenuSystem.IsOpen && Hotkey.Held(_cfg.Key);
                 _t = Mathf.MoveTowards(_t, held ? 1f : 0f, Time.unscaledDeltaTime / 0.12f);
                 _lookScale = 1f;
                 var cam = GameCamera.Current;

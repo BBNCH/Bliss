@@ -1,8 +1,8 @@
 # Bliss
 
-SPT Rage "mod" Consisting of some helpful tools that could potentially aid in some mod creation, cheat features, general features, features to aid players, and non-cheat visual QOL features.
+SPT Rage "mod" consisting of some helpful tools that could potentially aid in some mod creation, cheat features, general features, features to aid players, and non-cheat visual QOL features.
 
-> **Single-player only.** Bliss runs only on SPT. It refuses to load without SPT, and it switches itself off if Fika (co-op) is installed. It is built for SPT's game version and cannot run on live Escape from Tarkov. The code is also explicitly made for zero anticheat SPT. Attempting to refurbish, use in the live game, will result in an instant ban.
+> **Single-player only.** Bliss runs only on SPT. It refuses to load without SPT, and it switches itself off if Fika (co-op) is installed. It is built for SPT's game version and cannot run on live Escape from Tarkov. The code is also explicitly made for zero anticheat SPT. Trying to adapt it for the live game will get you banned.
 
 ## Requirements
 
@@ -21,21 +21,21 @@ To uninstall, delete the `BepInEx/plugins/Bliss` folder.
 
 | Section | What's in it |
 |---|---|
-| **Aim** | Aimbot and silent aim with FOV, smoothing, body aim, visibility checks, target lock, lead and bullet drop, no recoil |
+| **Aim** | Aimbot with multi-part targeting (face, arms, legs, chest sides) and least armor, silent aim, FOV, smoothing, body aim, visibility checks, target lock, lead and bullet drop |
 | **Rage** | Silent aim, auto shoot, lethal shot, min damage override, multipoint, auto-wall, anti-aim |
 | **Visuals** | Player ESP (names, health, weapons, boxes, skeletons), chams, bullet tracers with an optional limit |
-| **World** | Time and weather control, sky, cloud, light and fog colors, sky glow, ground mist, aurora, shooting stars, stars over clouds, moon and sun ray controls, lightning storms, seasons, particles (fireflies, dust, ash, embers, snow, leaves, petals, sparkles), screen filter with bloom, vignette and grain, fullbright, exfil markers |
-| **Camera** | Third person, free camera, zoom, thermal and night vision, aspect ratio |
+| **World** | Time and weather control, sky, cloud, light and fog colors, sky glow, ground mist, aurora, shooting stars, stars over clouds, moon and sun ray controls, lightning storms, seasons, particles (fireflies, dust, ash, embers, snow, leaves, petals, sparkles), screen filter with bloom, vignette and grain, door and switch tools, exfil markers |
+| **Camera** | Third person, free camera, zoom, camera and viewmodel FOV, thermal and night vision, fullbright, no head bob, aspect ratio |
 | **Combat** | Hit markers, hit sound, damage numbers, kill feed |
-| **General** | Custom crosshair, FOV override, no sway, no head bob |
+| **General** | Custom crosshair, disable the AFK timer |
 | **HUD** | Radar, ammo info, active feature list, watermark |
 | **Loot** | Loot ESP with prices, quest items, faster looting, inventory tools |
 | **Movement** | Speed hack, high jump, infinite stamina, no weight, no inertia, no fall damage, silent steps, run and gun, bunnyhop with air control, extended lean |
 | **Player** | God mode, perfect physical state, no aim punch, infinite item uses, gear repair |
-| **Weapon** | No spread, no malfunctions, fast aim, infinite ammo, instant hit, no drop off |
+| **Weapon** | No spread, no recoil, no sway, no malfunctions, fast aim, infinite ammo, instant hit, no drop off |
 | **Grenade** | Throw trajectory and blast radius preview, fragment paths with ricochets |
 | **Quests** | Quest zones and items |
-| **Fun** | Spawn items, request an airdrop, bullet time, big heads, ragdoll launch, kill effects |
+| **Fun** | Spawn items, request an airdrop, bullet time, big heads, ragdoll launch, kill effects, custom character models |
 
 Everything can be bound to a key, and the menu has a search box.
 
@@ -43,7 +43,17 @@ Everything can be bound to a key, and the menu has a search box.
 
 Settings are saved as profiles in `BepInEx/config/Bliss/profiles/`. You can create, rename and switch profiles from the **Configuration** section, give each one a switch key, and choose which sections stay the same when you switch. A profile only needs the sections it changes: anything it leaves out goes back to its default.
 
-**Panic key:** set one under Configuration to hide every visual and combat feature at once.
+**Panic key:** set one under Configuration to switch Bliss off at once: every visual change and every combat feature, until you press it again.
+
+## Custom models
+
+The **Custom model** option under Fun swaps your character for a model of your own. Bliss doesn't come with any models.
+
+- Put `.glb` or `.gltf` files in `BepInEx/plugins/Bliss/models` (subfolders are fine), then press **Rescan models**.
+- The model needs a humanoid skeleton with a hips bone. Common bone names work (Mixamo, VRChat, Unity humanoid), and models rigged with Tarkov's own bone names bind straight to the game's bones. Size and facing don't matter.
+- Textures can be PNG or JPG: base color, normal, emissive and alpha are used.
+- Not supported: FBX or .blend files, Draco or meshopt mesh compression, KTX2, WebP or AVIF textures. Export again without compression if a model is refused.
+- Morph targets, animations and vertex colors are ignored.
 
 ## Building from source
 

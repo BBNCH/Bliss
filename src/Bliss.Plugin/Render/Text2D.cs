@@ -68,6 +68,7 @@ namespace Bliss.Render
         private static void Place(DrawLayer layer, string text, Vector2 px, float pxSize, Color32 color,
             TextAlignmentOptions align, TMP_FontAsset font, Material mat)
         {
+            if (DrawLayer.Bad(px) || !(pxSize > 0f && pxSize < 10000f)) { DrawLayer.CountBad(1, !(px.x + px.y + pxSize < float.PositiveInfinity)); return; }
             var label = layer.NextLabel();
             var tmp = label.Tmp;
             if (tmp.font != font) tmp.font = font;

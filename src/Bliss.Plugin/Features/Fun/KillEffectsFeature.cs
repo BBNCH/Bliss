@@ -49,7 +49,7 @@ namespace Bliss.Features.Fun
         {
             try
             {
-                if (!_cfg.Enabled || !GameState.InRaid || victim == null) return;
+                if (!_cfg.Enabled || !GameState.InRaid || GameState.Panic || victim == null) return;
                 var me = GameState.Local;
                 if (victim == me) return;
                 bool mine = me != null && killer != null && killer.ProfileId == me.ProfileId;
@@ -237,12 +237,12 @@ namespace Bliss.Features.Fun
             ui.Tip("A burst of light where someone dies");
             ui.Toggle("Kill effects", ref _cfg.Enabled, ref _cfg.Key);
             ui.Tip("Off: only your kills");
-            ui.Toggle("Every death", ref _cfg.EveryDeath);
+            ui.Toggle("Effects on every death", ref _cfg.EveryDeath);
             ui.Tip("Burst: sparks\nRing: a spreading ring\nSpirit: lights drifting up");
             ui.MultiSelect("Looks", ref _cfg.Looks, LookNames);
-            ui.Tip("Use the menu's accent colour");
-            ui.Toggle("Menu colour", ref _cfg.MenuColor);
-            if (!_cfg.MenuColor) ui.ColorPicker("Colour", ref _cfg.Color);
+            ui.Tip("Use the menu's accent color");
+            ui.Toggle("Menu color", ref _cfg.MenuColor);
+            if (!_cfg.MenuColor) ui.ColorPicker("Effect color", ref _cfg.Color);
             ui.Slider("Amount", ref _cfg.Amount, 25f, 300f, 0, "%");
             ui.Slider("Size", ref _cfg.Size, 25f, 300f, 0, "%");
         }

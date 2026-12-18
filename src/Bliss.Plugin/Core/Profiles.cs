@@ -71,7 +71,7 @@ namespace Bliss.Core
                 using (var w = new StringWriter())
                 {
                     _json.Serialize(w, Switching);
-                    File.WriteAllText(_switchFile, w.ToString());
+                    WriteSafely(_switchFile, w.ToString(), backup: false);
                 }
             }
             catch (Exception ex) { Log.ErrorOnce("profile.switching", ex); }
@@ -94,7 +94,8 @@ namespace Bliss.Core
             Save();
             try
             {
-                var root = JObject.Parse(File.ReadAllText(PathFor(name)));
+                var root = Read(name);
+                if (root == null) return false;
                 SetActive(name);
                 Apply(root, Kept);
                 Save();
@@ -110,9 +111,47 @@ namespace Bliss.Core
         public static void Save(string name = null)
         {
             name = Sanitize(name ?? Active);
-            File.WriteAllText(PathFor(name), Export());
+            WriteSafely(PathFor(name), Export(), backup: true);
             SetActive(name);
             Log.Detail($"Saved profile '{name}'");
+        }
+
+        private static void WriteSafely(string path, string text, bool backup)
+        {
+            string tmp = path + ".tmp";
+            File.WriteAllText(tmp, text);
+            if (!File.Exists(path)) { File.Move(tmp, path); return; }
+            try { File.Replace(tmp, path, backup ? path + ".bak" : null); }
+            catch (Exception)
+            {
+                if (backup) File.Copy(path, path + ".bak", true);
+                File.Delete(path);
+                File.Move(tmp, path);
+            }
+        }
+
+        private static JObject Read(string name)
+        {
+            string path = PathFor(name), bak = path + ".bak";
+            if (File.Exists(path))
+            {
+                try { return JObject.Parse(File.ReadAllText(path)); }
+                catch (Exception ex)
+                {
+                    Log.Warn($"Profile '{name}' is unreadable ({ex.Message}), kept as {name}.json.broken");
+                    try { File.Copy(path, path + ".broken", true); File.Delete(path); }
+                    catch (Exception moveEx) { Log.Warn("Profile: couldn't set the broken file aside: " + moveEx.Message); }
+                }
+            }
+            if (!File.Exists(bak)) return null;
+            try
+            {
+                var root = JObject.Parse(File.ReadAllText(bak));
+                File.Copy(bak, path, true);
+                Log.Warn($"Profile '{name}' restored from its last save");
+                return root;
+            }
+            catch (Exception ex) { Log.Warn($"Profile '{name}' backup is unreadable too ({ex.Message})"); return null; }
         }
 
         public static string Export()
@@ -152,6 +191,8 @@ namespace Bliss.Core
 
         private static void Apply(JObject root, Func<Feature, bool> skip = null, bool defaultsFirst = true)
         {
+            Moved(root);
+            AimParts(root);
             foreach (var f in FeatureRegistry.All)
             {
                 if (f.Settings == null) continue;
@@ -168,6 +209,35 @@ namespace Bliss.Core
                     _json.Populate(reader, f.Settings);
             }
             FeatureRegistry.NotifySettingsLoaded();
+        }
+
+        private static readonly (string From, string To, string Key, string NewKey)[] Moves =
+        {
+            ("general", "fov", "OverrideFov", null), ("general", "fov", "FovKey", null), ("general", "fov", "Fov", null),
+            ("aim", "weapon", "NoRecoil", null), ("aim", "weapon", "NoRecoilKey", null), ("aim", "weapon", "RecoilReduction", null),
+            ("general", "weapon", "NoSway", null), ("general", "weapon", "NoSwayKey", null),
+            ("general", "vision", "NoHeadBob", null),
+            ("worldtools", "vision", "Fullbright", null), ("worldtools", "vision", "FullbrightKey", null),
+            ("worldtools", "vision", "Brightness", "FullbrightLevel"), ("worldtools", "vision", "Ambient", "FullbrightAmbient"),
+            ("worldtools", "general", "NoAfk", null),
+        };
+
+        private static void Moved(JObject root)
+        {
+            foreach (var (from, to, key, newKey) in Moves)
+            {
+                if (!(root[from] is JObject src) || src[key] == null) continue;
+                if (!(root[to] is JObject dst)) root[to] = dst = new JObject();
+                string name = newKey ?? key;
+                if (dst[name] == null) dst[name] = src[key].DeepClone();
+            }
+        }
+
+        private static void AimParts(JObject root)
+        {
+            if (!(root["aim"] is JObject aim)) return;
+            if (aim["AimbotBones"] == null && aim["Bone"] != null) aim["AimbotBones"] = Features.Aim.AimFeature.PartsFrom(aim["Bone"].ToString());
+            if (aim["BodyAimBones"] == null && aim["BodyBone"] != null) aim["BodyAimBones"] = Features.Aim.AimFeature.PartsFrom(aim["BodyBone"].ToString());
         }
 
         private static readonly Dictionary<Type, JObject> _defaults = new Dictionary<Type, JObject>();
@@ -196,6 +266,7 @@ namespace Bliss.Core
             if (newName == Active || File.Exists(PathFor(newName))) return false;
             var old = PathFor(Active);
             if (File.Exists(old)) File.Move(old, PathFor(newName));
+            if (File.Exists(old + ".bak")) { File.Copy(old + ".bak", PathFor(newName) + ".bak", true); File.Delete(old + ".bak"); }
             if (Switching.Keys.TryGetValue(Active, out var key)) { Switching.Keys.Remove(Active); Switching.Keys[newName] = key; SaveSwitching(); }
             SetActive(newName);
             Save();
@@ -214,7 +285,8 @@ namespace Bliss.Core
         {
             name = Sanitize(name ?? Active);
             var path = PathFor(name);
-            if (!File.Exists(path))
+            var root = File.Exists(path) || File.Exists(path + ".bak") ? Read(name) : null;
+            if (root == null)
             {
                 Log.Info($"Profile '{name}' not found, creating it with defaults");
                 Save(name);
@@ -223,7 +295,6 @@ namespace Bliss.Core
 
             try
             {
-                var root = JObject.Parse(File.ReadAllText(path));
                 SetActive(name);
                 Apply(root);
                 Log.Info($"Loaded profile '{name}'");
@@ -242,6 +313,7 @@ namespace Bliss.Core
             var others = List().Where(n => n != name).ToArray();
             if (others.Length == 0) return false;
             File.Delete(path);
+            if (File.Exists(path + ".bak")) File.Delete(path + ".bak");
             if (Switching.Keys.Remove(name)) SaveSwitching();
             Log.Info($"Deleted profile '{name}'");
             if (name == Active) Load(others[0]);

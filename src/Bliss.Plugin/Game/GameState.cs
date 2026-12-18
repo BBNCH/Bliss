@@ -34,6 +34,7 @@ namespace Bliss.Game
 
         public Transform[] Bones;
         internal Collider[] Hitboxes;
+        internal Collider[] Zones;
         internal bool HitboxesFound;
         internal float NextSlow, NextVisibility, NextArmor;
         internal EFT.InventoryLogic.Item LastItem;

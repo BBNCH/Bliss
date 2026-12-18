@@ -4,7 +4,7 @@
     <TargetFramework>netstandard2.1</TargetFramework>
     <AssemblyName>Bliss</AssemblyName>
     <RootNamespace>Bliss</RootNamespace>
-    <Version>0.9.1</Version>
+    <Version>0.10.1</Version>
     <LangVersion>latest</LangVersion>
     <Nullable>disable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
@@ -32,6 +32,7 @@
     <Reference Include="$(Libs)UnityEngine.ParticleSystemModule.dll" Private="false" />
     <Reference Include="$(Libs)UnityEngine.AudioModule.dll" Private="false" />
     <Reference Include="$(Libs)UnityEngine.AssetBundleModule.dll" Private="false" />
+    <Reference Include="$(Libs)UnityEngine.ImageConversionModule.dll" Private="false" />
     <Reference Include="$(Libs)UnityEngine.InputLegacyModule.dll" Private="false" />
     <Reference Include="$(Libs)UnityEngine.TextRenderingModule.dll" Private="false" />
     <Reference Include="$(Libs)UnityEngine.TextCoreFontEngineModule.dll" Private="false" />

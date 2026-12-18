@@ -96,9 +96,11 @@ namespace Bliss.Render
             if (!Game.GameState.Panic)
             {
                 FeatureRegistry.Draw2D();
+                DrawLayer.SetOwner("world lines");
                 try { Overlay3D.Draw(); }
                 catch (System.Exception ex) { Log.ErrorOnce("overlay.world", ex); }
             }
+            DrawLayer.SetOwner("menu");
             if (AfterFeatures != null)
             {
                 try { AfterFeatures(); }

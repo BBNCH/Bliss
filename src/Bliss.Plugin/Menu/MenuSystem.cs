@@ -34,6 +34,7 @@ namespace Bliss.Menu
         private static DrawLayer _windowLayer, _toastLayer, _popupLayer, _tipLayer;
         private static MenuFeature.Config _cfg;
         private static bool _dirty;
+        private static float _dirtyAt;
         private static bool _savedCursorVisible;
         private static CursorLockMode _savedLock;
 
@@ -85,7 +86,14 @@ namespace Bliss.Menu
             Overlay.AfterFeatures += Draw;
         }
 
-        public static void MarkDirty() => _dirty = true;
+        public static void MarkDirty() { _dirty = true; _dirtyAt = Time.unscaledTime; }
+
+        private static void SaveNow()
+        {
+            _dirty = false;
+            try { Profiles.Save(); }
+            catch (System.Exception ex) { Log.ErrorOnce("menu.save", ex); }
+        }
 
         public static void Toggle() { if (IsOpen) Close(); else Open(); }
 
@@ -130,11 +138,7 @@ namespace Bliss.Menu
             Overlay.BlockGameUi = false;
             Cursor.visible = _savedCursorVisible;
             Cursor.lockState = _savedLock;
-            if (_dirty)
-            {
-                _dirty = false;
-                Profiles.Save();
-            }
+            if (_dirty) SaveNow();
         }
 
         public static void ResetLayout()
@@ -158,6 +162,7 @@ namespace Bliss.Menu
         private static void Draw()
         {
             if (_cfg == null) return;
+            if (_dirty && !IsOpen && Time.unscaledTime - _dirtyAt > 3f) SaveNow();
             if (!IsOpen && !_closing)
             {
                 if (_cfg.HotkeyToasts && _toast != null)

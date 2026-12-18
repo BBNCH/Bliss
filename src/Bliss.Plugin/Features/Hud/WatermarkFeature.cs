@@ -121,6 +121,21 @@ namespace Bliss.Features.Hud
             return MapNames.TryGetValue(id, out var n) ? n : id;
         }
 
+        private string _first, _firstMap, _firstMode;
+        private int _firstFps = -1;
+
+        private string FirstLine(bool raid)
+        {
+            int fps = Mathf.RoundToInt(_fps);
+            string map = raid ? MapName() : "Menu";
+            if (_first == null || fps != _firstFps || map != _firstMap || !ReferenceEquals(_mode, _firstMode))
+            {
+                _firstFps = fps; _firstMap = map; _firstMode = _mode;
+                _first = $"Bliss.vip for SPT | Build date: {_build} | {fps} fps | {map} | {_mode}";
+            }
+            return _first;
+        }
+
         public override void Draw2D()
         {
             BottomFromTop = 0f;
@@ -150,8 +165,7 @@ namespace Bliss.Features.Hud
 
                 Color c = _cfg.Color;
                 float y = top - Mathf.Max(0f, (icon - line) * 0.5f);
-                string first = $"Bliss.vip for SPT | Build date: {_build} | {Mathf.RoundToInt(_fps)} fps | {(raid ? MapName() : "Menu")} | {_mode}";
-                Text2D.Draw(first, new Vector2(x, y), size, c, TextAlignmentOptions.TopLeft, font);
+                Text2D.Draw(FirstLine(raid), new Vector2(x, y), size, c, TextAlignmentOptions.TopLeft, font);
                 y -= line;
 
                 if (raid && _cfg.Counts && _countLine.Length > 0)

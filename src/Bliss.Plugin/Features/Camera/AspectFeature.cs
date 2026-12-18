@@ -32,7 +32,7 @@ namespace Bliss.Features.Cameras
 
         public override void LateUpdate()
         {
-            var cam = GameState.InRaid ? GameCamera.Current : null;
+            var cam = GameState.InRaid && !GameState.Panic ? GameCamera.Current : null;
             if (cam != _cam)
             {
                 if (_cam != null && _set) _cam.ResetAspect();

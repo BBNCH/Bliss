@@ -57,6 +57,13 @@ namespace Bliss.Features.Quests
             public float Needed;
             public bool Here;
             public readonly List<Vector3> Zones = new List<Vector3>(2);
+
+            public string[] ZoneText;
+            public int[] ZoneMeters;
+            public double[] ZoneCurrent;
+            public string PanelText;
+            public int PanelMeters = -2;
+            public double PanelCurrent = double.NaN;
         }
 
         private sealed class QuestInfo
@@ -64,6 +71,7 @@ namespace Bliss.Features.Quests
             public string Name;
             public bool Here;
             public readonly List<Objective> Objectives = new List<Objective>(4);
+            public string MoreText;
         }
 
         private readonly List<QuestInfo> _quests = new List<QuestInfo>(16);
@@ -278,7 +286,7 @@ namespace Bliss.Features.Quests
 
         // Items
 
-        private struct ItemMark { public LootItem Item; public string Text; }
+        private struct ItemMark { public LootItem Item; public string Text, Label; public int Meters; }
         private readonly List<ItemMark> _items = new List<ItemMark>(32);
 
         private void RefreshItems()
@@ -329,13 +337,14 @@ namespace Bliss.Features.Quests
             Color dim = Color.Lerp(_cfg.ZoneColor, Color.white, 0.55f);
             foreach (var q in _quests)
                 foreach (var o in q.Objectives)
-                    foreach (var p in o.Zones)
+                    for (int i = 0; i < o.Zones.Count; i++)
                     {
+                        Vector3 p = o.Zones[i];
                         float d = Vector3.Distance(eye, p);
                         if (d > _cfg.ZoneDistance) continue;
                         if (!GameCamera.WorldToScreen(p, out var s) || GameCamera.InScopeLens(s)) continue;
                         Text2D.Draw(q.Name, s, size, _cfg.ZoneColor, TextAlignmentOptions.Center, font);
-                        Text2D.Draw(Short(o.Text, 46) + Progress(o) + " (" + Mathf.RoundToInt(d) + "m)", new Vector2(s.x, s.y - line), small, dim,
+                        Text2D.Draw(ZoneLabel(o, i, Mathf.RoundToInt(d)), new Vector2(s.x, s.y - line), small, dim,
                             TextAlignmentOptions.Center, font);
                     }
         }
@@ -343,14 +352,22 @@ namespace Bliss.Features.Quests
         private void DrawItems(Vector3 eye, Weight font, bool pixel)
         {
             float size = pixel ? Fonts.PixelSize : 10f;
-            foreach (var m in _items)
+            for (int i = 0; i < _items.Count; i++)
             {
+                var m = _items[i];
                 if (m.Item == null) continue;
                 Vector3 p = m.Item.transform.position;
                 float d = Vector3.Distance(eye, p);
                 if (d > _cfg.ItemDistance) continue;
                 if (!GameCamera.WorldToScreen(p, out var s) || GameCamera.InScopeLens(s)) continue;
-                Text2D.Draw(m.Text + " (" + Mathf.RoundToInt(d) + "m)", s, size, _cfg.ItemColor, TextAlignmentOptions.Center, font);
+                int meters = Mathf.RoundToInt(d);
+                if (m.Label == null || meters != m.Meters)
+                {
+                    m.Label = m.Text + " (" + meters + "m)";
+                    m.Meters = meters;
+                    _items[i] = m;
+                }
+                Text2D.Draw(m.Label, s, size, _cfg.ItemColor, TextAlignmentOptions.Center, font);
             }
         }
 
@@ -375,18 +392,25 @@ namespace Bliss.Features.Quests
                 {
                     if (rows++ >= MaxRows)
                     {
-                        Text2D.Draw("+" + (q.Objectives.Count - MaxRows) + " more", new Vector2(x + 8f, y), size, _cfg.TextColor, TextAlignmentOptions.TopLeft, font);
+                        if (q.MoreText == null) q.MoreText = "+" + (q.Objectives.Count - MaxRows) + " more";
+                        Text2D.Draw(q.MoreText, new Vector2(x + 8f, y), size, _cfg.TextColor, TextAlignmentOptions.TopLeft, font);
                         y -= line;
                         break;
                     }
-                    string dist = "";
+                    int meters = -1;
                     if (o.Zones.Count > 0)
                     {
                         float best = float.MaxValue;
                         foreach (var p in o.Zones) best = Mathf.Min(best, Vector3.Distance(eye, p));
-                        dist = "  " + Mathf.RoundToInt(best) + "m";
+                        meters = Mathf.RoundToInt(best);
                     }
-                    Text2D.Draw("- " + Short(o.Text, 60) + Progress(o) + dist, new Vector2(x + 8f, y), size, _cfg.TextColor, TextAlignmentOptions.TopLeft, font);
+                    if (o.PanelText == null || meters != o.PanelMeters || o.Current != o.PanelCurrent)
+                    {
+                        o.PanelMeters = meters;
+                        o.PanelCurrent = o.Current;
+                        o.PanelText = "- " + Short(o.Text, 60) + Progress(o) + (meters >= 0 ? "  " + meters + "m" : "");
+                    }
+                    Text2D.Draw(o.PanelText, new Vector2(x + 8f, y), size, _cfg.TextColor, TextAlignmentOptions.TopLeft, font);
                     y -= line;
                 }
                 y -= line * 0.4f;
@@ -394,6 +418,23 @@ namespace Bliss.Features.Quests
         }
 
         private const int MaxRows = 5;
+
+        private static string ZoneLabel(Objective o, int i, int meters)
+        {
+            if (o.ZoneText == null || o.ZoneText.Length != o.Zones.Count)
+            {
+                o.ZoneText = new string[o.Zones.Count];
+                o.ZoneMeters = new int[o.Zones.Count];
+                o.ZoneCurrent = new double[o.Zones.Count];
+            }
+            if (o.ZoneText[i] == null || o.ZoneMeters[i] != meters || o.ZoneCurrent[i] != o.Current)
+            {
+                o.ZoneMeters[i] = meters;
+                o.ZoneCurrent[i] = o.Current;
+                o.ZoneText[i] = Short(o.Text, 46) + Progress(o) + " (" + meters + "m)";
+            }
+            return o.ZoneText[i];
+        }
 
         private static string Progress(Objective o) =>
             o.Needed > 1f ? " (" + Mathf.FloorToInt((float)o.Current) + "/" + Mathf.RoundToInt(o.Needed) + ")" : "";

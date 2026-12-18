@@ -43,11 +43,67 @@ namespace Bliss.Render
 
         internal static void EndAll()
         {
+            SetOwner("");
             int verts = 0, labels = 0;
             foreach (var l in _all) { l.End(); verts += l.VertexCount; labels += l.LabelsUsed; }
             TotalVertices = verts;
             TotalLabels = labels;
             Current = Default;
+            ReportBad();
+        }
+
+        // Broken positions
+
+        private const float Limit = 1e6f;
+        private static string _owner = "";
+        private static readonly Dictionary<string, int> _badBy = new Dictionary<string, int>();
+        private static float _badLogAt;
+
+        internal static bool Bad(Vector3 v) => !(Mathf.Abs(v.x) < Limit && Mathf.Abs(v.y) < Limit && Mathf.Abs(v.z) < Limit);
+        private static bool Broken(Vector3 v) => float.IsNaN(v.x + v.y + v.z) || float.IsInfinity(v.x + v.y + v.z);
+
+        internal static void CountBad(int n, bool broken = true)
+        {
+            string key = broken ? _owner : _owner + " far";
+            _badBy.TryGetValue(key, out int c);
+            _badBy[key] = c + n;
+        }
+
+        internal static void SetOwner(string owner)
+        {
+            foreach (var l in _all) l.CheckNew();
+            _owner = owner ?? "";
+        }
+
+        private void CheckNew()
+        {
+            int bad = 0, broken = 0;
+            for (int i = _checked; i < V.Count; i++) if (Bad(V[i])) { bad++; if (Broken(V[i])) broken++; }
+            _checked = V.Count;
+            if (bad == 0) return;
+            _hasBad = true;
+            if (broken > 0) CountBad(broken);
+            if (bad > broken) CountBad(bad - broken, false);
+        }
+
+        private static void ReportBad()
+        {
+            if (_badBy.Count == 0 || Time.unscaledTime < _badLogAt) return;
+            _badLogAt = Time.unscaledTime + 10f;
+            var sb = new System.Text.StringBuilder("Overlay: dropped drawing with NaN or far off screen positions from ");
+            bool first = true;
+            foreach (var kv in _badBy) { sb.Append(first ? "" : ", ").Append(kv.Key.Length > 0 ? kv.Key : "other").Append(" (").Append(kv.Value).Append(')'); first = false; }
+            Core.Log.Warn(sb.ToString());
+            _badBy.Clear();
+        }
+
+        private void DropBad()
+        {
+            if (!_hasBad) return;
+            _hasBad = false;
+            for (int t = 0; t + 2 < I.Count; t += 3)
+                if (Bad(V[I[t]]) || Bad(V[I[t + 1]]) || Bad(V[I[t + 2]])) { I[t + 1] = I[t]; I[t + 2] = I[t]; }
+            for (int i = 0; i < V.Count; i++) if (Bad(V[i])) V[i] = Vector3.zero;
         }
 
         private static void SortSiblings()
@@ -113,7 +169,8 @@ namespace Bliss.Render
         private RectTransform _root, _shapes, _images, _text;
         private readonly List<ImageBatch> _imageBatches = new List<ImageBatch>();
         private readonly List<Chunk> _chunks = new List<Chunk>();
-        private int _chunkUsed, _flushedVerts;
+        private int _chunkUsed, _flushedVerts, _checked;
+        private bool _hasBad;
 
         internal readonly List<Label> Labels = new List<Label>(32);
         private int _labelsUsed;
@@ -174,6 +231,8 @@ namespace Bliss.Render
         private void Begin()
         {
             V.Clear(); C.Clear(); I.Clear();
+            _checked = 0;
+            _hasBad = false;
             _chunkUsed = 0;
             _flushedVerts = 0;
             _labelsUsed = 0;
@@ -272,7 +331,9 @@ namespace Bliss.Render
 
         private void Flush()
         {
-            if (V.Count == 0 || _shapes == null) { V.Clear(); C.Clear(); I.Clear(); return; }
+            CheckNew();
+            if (V.Count == 0 || _shapes == null) { V.Clear(); C.Clear(); I.Clear(); _checked = 0; _hasBad = false; return; }
+            DropBad();
 
             var chunk = GetChunk(_chunkUsed++);
             chunk.Mesh.Clear();
@@ -284,6 +345,7 @@ namespace Bliss.Render
 
             _flushedVerts += V.Count;
             V.Clear(); C.Clear(); I.Clear();
+            _checked = 0;
         }
 
         private Chunk GetChunk(int index)
@@ -313,6 +375,7 @@ namespace Bliss.Render
         internal void AddImage(Texture texture, Vector2 a, Vector2 b, Vector2 c, Vector2 d, Color32 color)
         {
             if (texture == null || _images == null) return;
+            if (Bad(a) || Bad(b) || Bad(c) || Bad(d)) { CountBad(4, Broken(a) || Broken(b) || Broken(c) || Broken(d)); return; }
             ImageBatch batch = null;
             foreach (var x in _imageBatches) if (x.Texture == texture) { batch = x; break; }
             if (batch == null) { batch = new ImageBatch { Texture = texture }; _imageBatches.Add(batch); }

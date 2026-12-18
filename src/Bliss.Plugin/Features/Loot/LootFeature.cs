@@ -67,6 +67,8 @@ namespace Bliss.Features.Loot
             public bool HasPos;
             public int Meters = -1;
             public string First;
+            public int MoreShown = -1;
+            public string MoreText;
         }
 
         private readonly Dictionary<LootItem, Source> _loose = new Dictionary<LootItem, Source>(1024);
@@ -318,7 +320,10 @@ namespace Bliss.Features.Loot
                     y -= Text2D.Draw(text, new Vector2(pos.x, y), size, l.Quest ? _cfg.QuestColor : _cfg.Color, TextAlignmentOptions.Top, f);
                 }
                 if (s.More > 0 && _cfg.ShowMore)
-                    Text2D.Draw("+" + s.More + " more", new Vector2(pos.x, y), size, Dim(_cfg.Color), TextAlignmentOptions.Top, f);
+                {
+                    if (s.More != s.MoreShown) { s.MoreShown = s.More; s.MoreText = "+" + s.More + " more"; }
+                    Text2D.Draw(s.MoreText, new Vector2(pos.x, y), size, Dim(_cfg.Color), TextAlignmentOptions.Top, f);
+                }
             }
         }
 

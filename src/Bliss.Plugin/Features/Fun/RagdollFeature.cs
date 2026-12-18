@@ -41,7 +41,7 @@ namespace Bliss.Features.Fun
         {
             try
             {
-                if (!_cfg.Enabled || !GameState.InRaid || victim == null) return;
+                if (!_cfg.Enabled || !GameState.InRaid || GameState.Panic || victim == null) return;
                 var me = GameState.Local;
                 if (victim == me) return;
                 bool mine = me != null && killer != null && killer.ProfileId == me.ProfileId;
@@ -107,7 +107,7 @@ namespace Bliss.Features.Fun
             ui.Tip("Bodies go flying when they die");
             ui.Toggle("Ragdoll launch", ref _cfg.Enabled, ref _cfg.Key);
             ui.Tip("Off: only your kills");
-            ui.Toggle("Every death", ref _cfg.EveryDeath);
+            ui.Toggle("Launch on every death", ref _cfg.EveryDeath);
             ui.Slider("Launch force", ref _cfg.Force, 2f, 80f, 0, " m/s");
             ui.Tip("How much of the force goes upward");
             ui.Slider("Lift", ref _cfg.Lift, 0f, 200f, 0, "%");

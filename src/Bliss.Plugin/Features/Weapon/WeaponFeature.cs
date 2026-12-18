@@ -19,6 +19,11 @@ namespace Bliss.Features.Weapons
         {
             public bool NoSpread;
             public KeyCode NoSpreadKey = KeyCode.None;
+            public bool NoRecoil;
+            public KeyCode NoRecoilKey = KeyCode.None;
+            public float RecoilReduction;
+            public bool NoSway;
+            public KeyCode NoSwayKey = KeyCode.None;
             public bool NoMalfunctions;
             public bool FastAim;
             public float AimSpeed = 2f;
@@ -47,6 +52,9 @@ namespace Bliss.Features.Weapons
             Patch(fc, "GetMalfunctionState", prefix: nameof(MalfunctionPrefix));
             Patch(typeof(ProceduralWeaponAnimation), "UpdateWeaponVariables", postfix: nameof(AimSpeedPostfix));
             Patch(typeof(EFT.Ballistics.Shot), "Tick", prefix: nameof(TickPrefix));
+            Patch(typeof(EFT.Animations.NewRecoil.NewRecoilShotEffect), "AddRecoilForce", prefix: nameof(NewRecoilPrefix));
+            Patch(typeof(EFT.Animations.OldRecoilShotEffect), "AddRecoilForce", prefix: nameof(OldRecoilPrefix));
+            Patch(typeof(ObjectInHandsAnimator), "SetPlayerState", prefix: nameof(HandsStatePrefix));
             try
             {
                 var create = AccessTools.Method(typeof(EFT.Ballistics.Shot), "Create");
@@ -66,6 +74,20 @@ namespace Bliss.Features.Weapons
                 else Patch(op, "ProcessInventoryOperationsForSingleShot", prefix: nameof(AmmoPrefix));
             }
             catch (Exception ex) { Log.ErrorOnce("weapon.init.ammo", ex); }
+            try
+            {
+                var cyl = AccessTools.TypeByName("EFT.Player+FirearmController+FireCylinderMagOperation");
+                var fire = AccessTools.TypeByName("EFT.Player+FirearmController+FireOperation");
+                _shotData = fire != null ? AccessTools.Field(fire, "_singleShotData") : null;
+                _ammoToFire = _shotData != null ? AccessTools.Field(_shotData.FieldType, "AmmoToFire") : null;
+                if (cyl == null || _ammoToFire == null || _opPlayer == null) Log.Error("Weapon: cylinder fire not found; infinite ammo skips revolvers");
+                else
+                {
+                    Patch(typeof(CylinderMagazine), "RemoveAmmoInCamora", prefix: nameof(CamoraPrefix), postfix: nameof(CamoraPostfix));
+                    Patch(cyl, "PrepareShot", prefix: nameof(CylinderPrefix), finalizer: nameof(CylinderFinalizer));
+                }
+            }
+            catch (Exception ex) { Log.ErrorOnce("weapon.init.cylinder", ex); }
             try
             {
                 _aimingSpeed = AccessTools.FieldRefAccess<ProceduralWeaponAnimation, float>("_aimingSpeed");
@@ -108,6 +130,61 @@ namespace Bliss.Features.Weapons
                 if (top != null) top.StackObjectsCount++;
             }
             catch (Exception ex) { Log.ErrorOnce("weapon.ammo", ex); }
+        }
+
+        private static FieldInfo _shotData, _ammoToFire;
+        [ThreadStatic] private static bool _cylinderShot;
+        [ThreadStatic] private static Ammo _kept, _split;
+
+        private static void CylinderPrefix(object __instance)
+        {
+            _cylinderShot = false;
+            _kept = _split = null;
+            try { _cylinderShot = _cfg.InfiniteAmmo && Allowed && ReferenceEquals(_opPlayer.GetValue(__instance), GameState.Local); }
+            catch (Exception ex) { Log.ErrorOnce("weapon.ammo.cylinder", ex); }
+        }
+
+        private static void CamoraPrefix(Item item)
+        {
+            if (!_cylinderShot || !(item is Ammo ammo) || ammo.IsUsed || ammo.StackObjectsCount != 1) return;
+            _cylinderShot = false;
+            ammo.StackObjectsCount++;
+            _kept = ammo;
+        }
+
+        private static void CamoraPostfix(CylinderMagazine __instance, Item item, ItemController itemController,
+            ref Diz.LanguageExtensions.OperationResult<IItemOperationResult> __result)
+        {
+            if (_kept == null || !ReferenceEquals(item, _kept)) return;
+            try
+            {
+                if (__result.Succeeded) { _split = (__result.Value as InternalSplitResult)?.ResultItem as Ammo; return; }
+                _kept.StackObjectsCount--;
+                _kept = null;
+                __result = __instance.RemoveAmmoInCamora(item, itemController);
+            }
+            catch (Exception ex) { Log.ErrorOnce("weapon.ammo.camora", ex); }
+        }
+
+        private static Exception CylinderFinalizer(object __instance, Exception __exception)
+        {
+            var kept = _kept;
+            var split = _split;
+            _cylinderShot = false;
+            _kept = _split = null;
+            if (kept == null) return __exception;
+            kept.IsUsed = false;
+            if (split == null) return __exception;
+            try
+            {
+                var data = _shotData.GetValue(__instance);
+                if (!ReferenceEquals(_ammoToFire.GetValue(data), kept)) return __exception;
+                split.IsUsed = true;
+                _ammoToFire.SetValue(data, split);
+                _shotData.SetValue(__instance, data);
+            }
+            catch (Exception ex) { Log.ErrorOnce("weapon.ammo.swap", ex); }
+            return __exception;
         }
 
         public static bool InstantHitOn => _cfg.InstantHit && Allowed;
@@ -187,6 +264,126 @@ namespace Bliss.Features.Weapons
             return __exception;
         }
 
+        // No recoil
+
+        private static readonly AccessTools.FieldRef<EFT.Animations.NewRecoil.NewRecoilShotEffect, Player.FirearmController> NewFc =
+            RecoilField<EFT.Animations.NewRecoil.NewRecoilShotEffect>();
+        private static readonly AccessTools.FieldRef<EFT.Animations.OldRecoilShotEffect, Player.FirearmController> OldFc =
+            RecoilField<EFT.Animations.OldRecoilShotEffect>();
+
+        private static AccessTools.FieldRef<T, Player.FirearmController> RecoilField<T>()
+        {
+            try { return AccessTools.FieldRefAccess<T, Player.FirearmController>("_firearmController"); }
+            catch (Exception ex) { Log.ErrorOnce("weapon.recoilfield." + typeof(T).Name, ex); return null; }
+        }
+
+        private static bool NewRecoilPrefix(EFT.Animations.NewRecoil.NewRecoilShotEffect __instance, ref float incomingForce) =>
+            Recoil(NewFc != null ? NewFc(__instance) : null, ref incomingForce);
+
+        private static bool OldRecoilPrefix(EFT.Animations.OldRecoilShotEffect __instance, ref float incomingForce) =>
+            Recoil(OldFc != null ? OldFc(__instance) : null, ref incomingForce);
+
+        private static bool Recoil(Player.FirearmController fc, ref float force)
+        {
+            try
+            {
+                if ((!_cfg.NoRecoil && _cfg.RecoilReduction <= 0.5f) || !GameState.CombatAllowed || !Mine(fc)) return true;
+                if (_cfg.NoRecoil || _cfg.RecoilReduction >= 99.5f) return false;
+                force *= 1f - _cfg.RecoilReduction / 100f;
+            }
+            catch (Exception ex) { Log.ErrorOnce("weapon.recoil", ex); }
+            return true;
+        }
+
+        // No sway
+
+        private static bool SwayWanted => _cfg.NoSway && !GameState.Panic;
+
+        private static bool HandsStatePrefix(ObjectInHandsAnimator __instance, ObjectInHandsAnimator.PlayerState state)
+        {
+            try
+            {
+                if (state != ObjectInHandsAnimator.PlayerState.Jump || !SwayWanted || !GameState.InRaid) return true;
+                var me = GameState.Local;
+                return me == null || !ReferenceEquals(me.HandsAnimator, __instance);
+            }
+            catch { return true; }
+        }
+
+        private ProceduralWeaponAnimation _pwa;
+        private bool _swayOff;
+        private float _breath, _motion;
+        private Vector3 _swayFactors;
+        private Vector3 _aimSwayMin, _aimSwayMax;
+        private EProceduralAnimationMask _clearedBits;
+
+        private void Sway()
+        {
+            ProceduralWeaponAnimation pwa = null;
+            try { pwa = GameState.InRaid ? GameState.Local?.ProceduralWeaponAnimation : null; } catch { }
+
+            if (!ReferenceEquals(pwa, _pwa))
+            {
+                if (_swayOff) RestoreSway();
+                _pwa = pwa;
+            }
+            if (_pwa == null) return;
+
+            if (!SwayWanted)
+            {
+                if (_swayOff) RestoreSway();
+                return;
+            }
+
+            try
+            {
+                if (!_swayOff)
+                {
+                    _swayOff = true;
+                    _breath = _motion = 0f;
+                    _aimSwayMin = _aimSwayMax = _swayFactors = Vector3.zero;
+                    _clearedBits = 0;
+                }
+
+                var breath = _pwa.Breath;
+                if (breath != null && breath.Intensity != 0f) { _breath = breath.Intensity; breath.Intensity = 0f; }
+                var motion = _pwa.MotionReact;
+                if (motion != null && motion.Intensity != 0f) { _motion = motion.Intensity; motion.Intensity = 0f; }
+                if (motion != null && motion.SwayFactors != Vector3.zero) { _swayFactors = motion.SwayFactors; motion.SwayFactors = Vector3.zero; }
+                if (_pwa.AimSwayMin != Vector3.zero || _pwa.AimSwayMax != Vector3.zero)
+                {
+                    _aimSwayMin = _pwa.AimSwayMin; _aimSwayMax = _pwa.AimSwayMax;
+                    _pwa.AimSwayMin = Vector3.zero; _pwa.AimSwayMax = Vector3.zero;
+                }
+                if ((_pwa.Mask & EProceduralAnimationMask.HandShake) != 0)
+                {
+                    _clearedBits |= EProceduralAnimationMask.HandShake;
+                    _pwa.HandShakeEffectorEnabled = false;
+                }
+            }
+            catch (Exception ex) { Log.ErrorOnce("weapon.sway", ex); }
+        }
+
+        private void RestoreSway()
+        {
+            _swayOff = false;
+            var pwa = _pwa;
+            if (pwa == null) return;
+            try
+            {
+                if (_breath != 0f && pwa.Breath != null && pwa.Breath.Intensity == 0f) pwa.Breath.Intensity = _breath;
+                if (_motion != 0f && pwa.MotionReact != null && pwa.MotionReact.Intensity == 0f) pwa.MotionReact.Intensity = _motion;
+                if (_swayFactors != Vector3.zero && pwa.MotionReact != null && pwa.MotionReact.SwayFactors == Vector3.zero) pwa.MotionReact.SwayFactors = _swayFactors;
+                if (_aimSwayMin != Vector3.zero || _aimSwayMax != Vector3.zero)
+                {
+                    pwa.AimSwayMin = _aimSwayMin; pwa.AimSwayMax = _aimSwayMax;
+                }
+                if ((_clearedBits & EProceduralAnimationMask.HandShake) != 0) pwa.HandShakeEffectorEnabled = true;
+            }
+            catch { }
+            _clearedBits = 0;
+        }
+
         // No malfunctions
 
         private static bool MalfunctionPrefix(Player.FirearmController __instance, ref Weapon.EMalfunctionState __result)
@@ -234,12 +431,20 @@ namespace Bliss.Features.Weapons
         public override void Update()
         {
             Hotkey.Toggle(_cfg.NoSpreadKey, ref _cfg.NoSpread, "No spread");
+            Hotkey.Toggle(_cfg.NoRecoilKey, ref _cfg.NoRecoil, "No recoil");
+            Hotkey.Toggle(_cfg.NoSwayKey, ref _cfg.NoSway, "No sway");
             UpdateAim();
+            Sway();
         }
+
+        public override void LateUpdate() => Sway();
 
         public override void ListActive(List<string> into)
         {
             if (_cfg.NoSpread) into.Add("no spread");
+            if (_cfg.NoRecoil) into.Add("no recoil");
+            else if (_cfg.RecoilReduction > 0.5f) into.Add("recoil -" + Mathf.RoundToInt(_cfg.RecoilReduction) + "%");
+            if (_cfg.NoSway) into.Add("no sway");
             if (_cfg.NoMalfunctions) into.Add("no malfunctions");
             if (_cfg.FastAim) into.Add("fast aim x" + _cfg.AimSpeed.ToString("0.#"));
             if (!Allowed) return;
@@ -254,6 +459,15 @@ namespace Bliss.Features.Weapons
         {
             ui.Tip("Shots go exactly where the barrel points");
             ui.Toggle("No spread", ref _cfg.NoSpread, ref _cfg.NoSpreadKey);
+            ui.Tip("No kick and no climb");
+            ui.Toggle("No recoil", ref _cfg.NoRecoil, ref _cfg.NoRecoilKey);
+            using (ui.Disabled(_cfg.NoRecoil))
+            {
+                ui.Tip("How much recoil to remove");
+                ui.Slider("Recoil reduction", ref _cfg.RecoilReduction, 0f, 100f, 0, "%");
+            }
+            ui.Tip("No weapon sway, shake or swing");
+            ui.Toggle("No sway", ref _cfg.NoSway, ref _cfg.NoSwayKey);
             ui.Tip("No misfires, jams, slide or feed failures");
             ui.Toggle("No malfunctions", ref _cfg.NoMalfunctions);
             ui.Tip("Aim down sights faster");

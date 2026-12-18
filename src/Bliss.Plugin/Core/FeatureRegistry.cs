@@ -94,7 +94,12 @@ namespace Bliss.Core
         internal static void Draw2D()
         {
             _sw.Restart();
-            foreach (var e in _entries) Run(e, "draw2d", f => f.Draw2D());
+            foreach (var e in _entries)
+            {
+                Render.DrawLayer.SetOwner(e.Feature.Id);
+                Run(e, "draw2d", f => f.Draw2D());
+            }
+            Render.DrawLayer.SetOwner("");
             LastFrameMs += _sw.Elapsed.TotalMilliseconds;
         }
 
@@ -139,6 +144,8 @@ namespace Bliss.Core
         {
             if (e.Faulted) return;
             long start = _sw.ElapsedTicks;
+            string was = Current;
+            Current = e.Feature.Id;
             try
             {
                 action(e.Feature);
@@ -153,9 +160,12 @@ namespace Bliss.Core
                     Log.Error($"{e.Feature.Id} disabled after {MaxConsecutiveErrors} errors in a row. See the first error above.");
                 }
             }
+            Current = was;
             e.LastMs = (_sw.ElapsedTicks - start) * 1000.0 / Stopwatch.Frequency;
             e.FrameMs += e.LastMs;
         }
+
+        internal static string Current { get; private set; }
 
         // Cost accounting
 

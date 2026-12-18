@@ -4,7 +4,6 @@ using Bliss.Game;
 using Bliss.Menu;
 using Bliss.Render;
 using EFT;
-using EFT.Animations;
 using HarmonyLib;
 using UnityEngine;
 
@@ -17,14 +16,6 @@ namespace Bliss.Features.General
 
         public sealed class Config
         {
-            public bool NoSway;
-            public KeyCode NoSwayKey = KeyCode.None;
-            public bool NoHeadBob;
-
-            public bool OverrideFov;
-            public KeyCode FovKey = KeyCode.None;
-            public float Fov = 85f;
-
             public bool Crosshair;
             public KeyCode CrosshairKey = KeyCode.None;
             public CrossStyle Style = CrossStyle.Cross;
@@ -35,6 +26,8 @@ namespace Bliss.Features.General
             public bool Outline = true;
             public bool HideWhenAiming = true;
             public bool FollowBarrel;
+
+            public bool NoAfk;
         }
 
         private static Config _cfg = new Config();
@@ -44,237 +37,36 @@ namespace Bliss.Features.General
 
         // Setup
 
-        private static AccessTools.FieldRef<EFT.Animations.ValProcessor, bool> _isHeadBob;
-
         public override void Init()
         {
-            try
+            foreach (var name in new[] { "TryQuitApplication", "QuitApplication" })
             {
-                _isHeadBob = AccessTools.FieldRefAccess<EFT.Animations.ValProcessor, bool>("_isHeadBobbing");
-                var getter = AccessTools.PropertyGetter(typeof(EFT.Animations.ValProcessor), "HeadBobbing");
-                if (getter == null) Log.Error("General: EFT.Animations.ValProcessor.HeadBobbing not found");
-                else Plugin.Harmony.Patch(getter, postfix: new HarmonyMethod(typeof(GeneralFeature), nameof(HeadBobPostfix)));
+                try
+                {
+                    var m = AccessTools.Method(typeof(AFKMonitor), name);
+                    if (m == null) Log.Error($"General: AFKMonitor.{name} not found");
+                    else Plugin.Harmony.Patch(m, prefix: new HarmonyMethod(typeof(GeneralFeature), nameof(AfkPrefix)));
+                }
+                catch (Exception ex) { Log.ErrorOnce("general.afk." + name, ex); }
             }
-            catch (Exception ex) { Log.ErrorOnce("general.headbob.patch", ex); }
-
-            try
-            {
-                var set = AccessTools.Method(typeof(ObjectInHandsAnimator), "SetPlayerState");
-                if (set == null) Log.Error("General: ObjectInHandsAnimator.SetPlayerState not found");
-                else Plugin.Harmony.Patch(set, prefix: new HarmonyMethod(typeof(GeneralFeature), nameof(HandsStatePrefix)));
-            }
-            catch (Exception ex) { Log.ErrorOnce("general.jump.patch", ex); }
-
-            try
-            {
-                var cm = typeof(EFT.CameraControl.CameraManager);
-                var setFov = AccessTools.Method(cm, "SetFov");
-                if (setFov == null) Log.Error("General: CameraManager.SetFov not found");
-                else Plugin.Harmony.Patch(setFov, prefix: new HarmonyMethod(typeof(GeneralFeature), nameof(SetFovPrefix)));
-                var applyFov = AccessTools.Method(cm, "ApplyFoV");
-                if (applyFov == null) Log.Error("General: CameraManager.ApplyFoV not found");
-                else Plugin.Harmony.Patch(applyFov, prefix: new HarmonyMethod(typeof(GeneralFeature), nameof(ApplyFovPrefix)));
-                _onFovChange = AccessTools.Method(typeof(ProceduralWeaponAnimation), "OnFovChange");
-            }
-            catch (Exception ex) { Log.ErrorOnce("general.fov.patch", ex); }
         }
 
-        // FOV override
-
-        private const float ScopeFov = 35f;
-        private static System.Reflection.MethodInfo _onFovChange;
-        private float _fovApplied = -1f;
-
-        private static bool FovActive => _cfg.OverrideFov && GameState.InRaid;
-
-        private static float SettingFov()
+        private static bool AfkPrefix()
         {
-            try { return Comfort.Common.Singleton<EFT.Settings.SettingsManager>.Instance.Game.Settings.FieldOfView.Value; }
-            catch { return 75f; }
-        }
-
-        private static void SetFovPrefix(ref float x)
-        {
-            try
-            {
-                if (!FovActive || (Mathf.Abs(x - ScopeFov) < 0.01f && Scoped())) return;
-                x = Mathf.Clamp(x + _cfg.Fov - SettingFov(), 20f, 150f);
-            }
-            catch { }
-        }
-
-        private static bool Scoped()
-        {
-            try
-            {
-                var pwa = GameState.Local?.ProceduralWeaponAnimation;
-                return pwa != null && pwa.IsAiming && pwa.CurrentScope != null && pwa.CurrentScope.IsOptic;
-            }
-            catch { return true; }
-        }
-
-        private static void ApplyFovPrefix(ref int fov)
-        {
-            try { if (FovActive) fov = Mathf.Clamp(Mathf.RoundToInt(fov + _cfg.Fov - SettingFov()), 20, 150); }
-            catch { }
-        }
-
-        private void UpdateFov()
-        {
-            float want = FovActive ? _cfg.Fov : 0f;
-            if (Mathf.Approximately(want, _fovApplied)) return;
-            _fovApplied = want;
-            if (!GameState.InRaid) return;
-            try
-            {
-                var pwa = GameState.Local?.ProceduralWeaponAnimation;
-                if (pwa != null && pwa.IsAiming && _onFovChange != null) _onFovChange.Invoke(pwa, new object[] { Mathf.RoundToInt(SettingFov()) });
-                else EFT.CameraControl.CameraManager.Instance?.SetFov(SettingFov(), 0.25f, true);
-            }
-            catch (Exception ex) { Log.ErrorOnce("general.fov", ex); }
-        }
-
-        private static bool HandsStatePrefix(ObjectInHandsAnimator __instance, ObjectInHandsAnimator.PlayerState state)
-        {
-            try
-            {
-                if (state != ObjectInHandsAnimator.PlayerState.Jump || !_cfg.NoSway || !GameState.InRaid) return true;
-                var me = GameState.Local;
-                return me == null || !ReferenceEquals(me.HandsAnimator, __instance);
-            }
-            catch { return true; }
-        }
-
-        private static void HeadBobPostfix(EFT.Animations.ValProcessor __instance, ref float __result)
-        {
-            try
-            {
-                if (_cfg.NoHeadBob && GameState.InRaid && _isHeadBob != null && _isHeadBob(__instance)) __result = 0f;
-            }
-            catch { }
+            if (!_cfg.NoAfk) return true;
+            Log.Detail("General: AFK quit skipped");
+            return false;
         }
 
         public override void ListActive(System.Collections.Generic.List<string> into)
         {
-            if (_cfg.NoSway) into.Add("no sway");
-            if (_cfg.NoHeadBob) into.Add("no head bob");
-            if (_cfg.OverrideFov) into.Add("fov " + Mathf.RoundToInt(_cfg.Fov));
             if (_cfg.Crosshair) into.Add("crosshair");
+            if (_cfg.NoAfk) into.Add("anti-afk");
         }
-
-        // Frame
 
         public override void Update()
         {
-            Hotkey.Toggle(_cfg.NoSwayKey, ref _cfg.NoSway, "No sway");
             Hotkey.Toggle(_cfg.CrosshairKey, ref _cfg.Crosshair, "Crosshair");
-            Hotkey.Toggle(_cfg.FovKey, ref _cfg.OverrideFov, "FOV override");
-            Sway();
-            UpdateFov();
-        }
-
-        public override void LateUpdate() => Sway();
-
-        // No sway
-
-        private ProceduralWeaponAnimation _pwa;
-        private bool _swayOff;
-        private float _breath, _motion;
-        private Vector3 _swayFactors;
-        private Vector3 _aimSwayMin, _aimSwayMax;
-        private EProceduralAnimationMask _clearedBits;
-
-        private void Sway()
-        {
-            ProceduralWeaponAnimation pwa = null;
-            try { pwa = GameState.InRaid ? GameState.Local?.ProceduralWeaponAnimation : null; } catch { }
-
-            if (!ReferenceEquals(pwa, _pwa))
-            {
-                if (_swayOff) RestoreSway();
-                if (_walkOff) RestoreWalk();
-                _pwa = pwa;
-            }
-            if (_pwa == null) return;
-            Walk();
-
-            if (!_cfg.NoSway)
-            {
-                if (_swayOff) RestoreSway();
-                return;
-            }
-
-            try
-            {
-                if (!_swayOff)
-                {
-                    _swayOff = true;
-                    _breath = _motion = 0f;
-                    _aimSwayMin = _aimSwayMax = _swayFactors = Vector3.zero;
-                    _clearedBits = 0;
-                }
-
-                var breath = _pwa.Breath;
-                if (breath != null && breath.Intensity != 0f) { _breath = breath.Intensity; breath.Intensity = 0f; }
-                var motion = _pwa.MotionReact;
-                if (motion != null && motion.Intensity != 0f) { _motion = motion.Intensity; motion.Intensity = 0f; }
-                if (motion != null && motion.SwayFactors != Vector3.zero) { _swayFactors = motion.SwayFactors; motion.SwayFactors = Vector3.zero; }
-                if (_pwa.AimSwayMin != Vector3.zero || _pwa.AimSwayMax != Vector3.zero)
-                {
-                    _aimSwayMin = _pwa.AimSwayMin; _aimSwayMax = _pwa.AimSwayMax;
-                    _pwa.AimSwayMin = Vector3.zero; _pwa.AimSwayMax = Vector3.zero;
-                }
-                if ((_pwa.Mask & EProceduralAnimationMask.HandShake) != 0)
-                {
-                    _clearedBits |= EProceduralAnimationMask.HandShake;
-                    _pwa.HandShakeEffectorEnabled = false;
-                }
-            }
-            catch (Exception ex) { Log.ErrorOnce("general.sway", ex); }
-        }
-
-        // No weapon bob
-
-        private bool _walkOff;
-
-        private void Walk()
-        {
-            try
-            {
-                if (_cfg.NoHeadBob)
-                {
-                    if ((_pwa.Mask & EProceduralAnimationMask.Walking) != 0) { _pwa.WalkEffectorEnabled = false; _walkOff = true; }
-                }
-                else if (_walkOff) RestoreWalk();
-            }
-            catch (Exception ex) { Log.ErrorOnce("general.walk", ex); }
-        }
-
-        private void RestoreWalk()
-        {
-            _walkOff = false;
-            try { if (_pwa != null) _pwa.WalkEffectorEnabled = true; }
-            catch { }
-        }
-
-        private void RestoreSway()
-        {
-            _swayOff = false;
-            var pwa = _pwa;
-            if (pwa == null) return;
-            try
-            {
-                if (_breath != 0f && pwa.Breath != null && pwa.Breath.Intensity == 0f) pwa.Breath.Intensity = _breath;
-                if (_motion != 0f && pwa.MotionReact != null && pwa.MotionReact.Intensity == 0f) pwa.MotionReact.Intensity = _motion;
-                if (_swayFactors != Vector3.zero && pwa.MotionReact != null && pwa.MotionReact.SwayFactors == Vector3.zero) pwa.MotionReact.SwayFactors = _swayFactors;
-                if (_aimSwayMin != Vector3.zero || _aimSwayMax != Vector3.zero)
-                {
-                    pwa.AimSwayMin = _aimSwayMin; pwa.AimSwayMax = _aimSwayMax;
-                }
-                if ((_clearedBits & EProceduralAnimationMask.HandShake) != 0) pwa.HandShakeEffectorEnabled = true;
-            }
-            catch { }
-            _clearedBits = 0;
         }
 
         // Crosshair
@@ -350,17 +142,6 @@ namespace Bliss.Features.General
 
         public override void DrawMenu(Ui ui)
         {
-            ui.Tip("No weapon sway, shake or swing");
-            ui.Toggle("No sway", ref _cfg.NoSway, ref _cfg.NoSwayKey);
-            ui.Tip("No camera or weapon bob");
-            ui.Toggle("No head bob", ref _cfg.NoHeadBob);
-
-            ui.Separator();
-            ui.Tip("Field of view in raids beyond the game's 50 to 75");
-            ui.Toggle("Override FOV", ref _cfg.OverrideFov, ref _cfg.FovKey);
-            using (ui.Disabled(!_cfg.OverrideFov)) ui.Slider("FOV", ref _cfg.Fov, 50f, 120f, 0, "°");
-
-            ui.Separator();
             ui.Toggle("Crosshair", ref _cfg.Crosshair, ref _cfg.CrosshairKey);
             using (ui.Disabled(!_cfg.Crosshair))
             {
@@ -378,6 +159,10 @@ namespace Bliss.Features.General
                 ui.Tip("Follow where your barrel points");
                 ui.Toggle("Follow barrel", ref _cfg.FollowBarrel);
             }
+
+            ui.Separator();
+            ui.Tip("Menus no longer quit after idling");
+            ui.Toggle("Disable AFK timer", ref _cfg.NoAfk);
         }
     }
 }
