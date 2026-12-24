@@ -26,7 +26,6 @@ namespace Bliss.Render
             return _scaled;
         }
 
-        public static int VertexCount => DrawLayer.TotalVertices;
         public static float Width => Screen.width;
         public static float Height => Screen.height;
         public static Vector2 Center => new Vector2(Screen.width * 0.5f, Screen.height * 0.5f);
@@ -42,10 +41,10 @@ namespace Bliss.Render
         public static Vector2 SnapStroke(Vector2 p, float width) => new Vector2(SnapStroke(p.x, width), SnapStroke(p.y, width));
 
         public static Rect SnapFill(Rect r) =>
-            UnityEngine.Rect.MinMaxRect(Mathf.Round(r.xMin), Mathf.Round(r.yMin), Mathf.Round(r.xMax), Mathf.Round(r.yMax));
+            Bliss.Rect.MinMaxRect(Mathf.Round(r.xMin), Mathf.Round(r.yMin), Mathf.Round(r.xMax), Mathf.Round(r.yMax));
 
         public static Rect SnapStroke(Rect r, float width) =>
-            UnityEngine.Rect.MinMaxRect(SnapStroke(r.xMin, width), SnapStroke(r.yMin, width), SnapStroke(r.xMax, width), SnapStroke(r.yMax, width));
+            Bliss.Rect.MinMaxRect(SnapStroke(r.xMin, width), SnapStroke(r.yMin, width), SnapStroke(r.xMax, width), SnapStroke(r.yMax, width));
 
         // Strokes
 
@@ -159,7 +158,7 @@ namespace Bliss.Render
         {
             r = R(r); radius *= K; width *= K;
             float inset = width * 0.5f;
-            r = UnityEngine.Rect.MinMaxRect(r.xMin + inset, r.yMin + inset, r.xMax - inset, r.yMax - inset);
+            r = Bliss.Rect.MinMaxRect(r.xMin + inset, r.yMin + inset, r.xMax - inset, r.yMax - inset);
             if (snap) r = SnapStroke(r, width);
             BuildRoundedRect(r, Mathf.Max(radius - inset, 0f));
             StrokePx(_scratch, true, color, width);

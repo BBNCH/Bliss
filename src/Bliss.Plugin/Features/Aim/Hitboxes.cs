@@ -1,21 +1,16 @@
 using System;
-using System.Text;
 using Bliss.Core;
 using Bliss.Game;
-using EFT;
-using HarmonyLib;
 using UnityEngine;
 
 namespace Bliss.Features.Aim
 {
     internal static class Hitboxes
     {
-        private static AccessTools.FieldRef<Player, BodyPartCollider[]> _field;
-        private static bool _tried, _logged;
-
         private static readonly Vector3[] _learned = new Vector3[22];
         private static readonly bool[] _known = new bool[22];
 
+        // Parked outside the map
         public static Collider Of(PlayerState s, Bone b)
         {
             var all = Find(s);
@@ -23,13 +18,15 @@ namespace Bliss.Features.Aim
             if (c == null) return null;
             var bone = s.Bones?[(int)b];
             if (bone == null) return c;
-            Vector3 center = c.bounds.center;
+            Bounds bounds = c.bounds;
+            Vector3 center = bounds.center;
             if ((center - bone.position).sqrMagnitude > 1.5f * 1.5f) return null;
             _learned[(int)b] = bone.InverseTransformPoint(center);
             _known[(int)b] = true;
             return c;
         }
 
+        // Off with sleep mods
         public static bool Hittable(PlayerState s)
         {
             var all = Find(s);
@@ -45,7 +42,7 @@ namespace Bliss.Features.Aim
             var c = Of(s, b);
             if (c != null)
             {
-                var bounds = c.bounds;
+                Bounds bounds = c.bounds;
                 if (bounds.extents.sqrMagnitude > 1e-6f) return bounds.center;
             }
             var bone = s.Bones?[(int)b];
@@ -76,7 +73,7 @@ namespace Bliss.Features.Aim
             var c = all != null && i >= 0 && i < all.Length ? all[i] : null;
             if (c != null)
             {
-                var bounds = c.bounds;
+                Bounds bounds = c.bounds;
                 if (bounds.extents.sqrMagnitude > 1e-6f && (bone == null || (bounds.center - bone.position).sqrMagnitude <= 1.5f * 1.5f))
                 {
                     if (bone != null) { _zoneLearned[i] = bone.InverseTransformPoint(bounds.center); _zoneKnown[i] = true; }
@@ -93,7 +90,7 @@ namespace Bliss.Features.Aim
             var c = Of(s, limb);
             if (c != null)
             {
-                var bounds = c.bounds;
+                Bounds bounds = c.bounds;
                 if (bounds.extents.sqrMagnitude > 1e-6f)
                 {
                     center = bounds.center;
@@ -158,67 +155,32 @@ namespace Bliss.Features.Aim
         private static Collider[] Find(PlayerState s)
         {
             if (s.HitboxesFound) return s.Hitboxes;
-            if (!_tried)
-            {
-                _tried = true;
-                try { _field = AccessTools.FieldRefAccess<Player, BodyPartCollider[]>("_hitColliders"); }
-                catch (Exception ex) { Log.ErrorOnce("aim.hitboxes.field", ex); }
-                if (_field == null) Log.Error("Aim: Player._hitColliders not found; aiming at bones");
-            }
-            if (_field == null || s.Player == null) { s.HitboxesFound = true; return null; }
+            if (s.Player == null) { s.HitboxesFound = true; return null; }
             try
             {
-                var parts = _field(s.Player);
+                var parts = s.Player._hitColliders;
                 if (parts == null || parts.Length == 0) return null;
                 s.HitboxesFound = true;
                 var all = new Collider[GameState.BoneNames.Length];
                 var zones = new Collider[ZoneTypes * 2];
                 foreach (var p in parts)
                 {
-                    if (p == null || p.Collider == null || p is ArmorPlateCollider) continue;
-                    int i = Slot(p.BodyPartColliderType);
-                    if (i >= 0 && all[i] == null) all[i] = p.Collider;
-                    int z = (int)p.BodyPartColliderType * 2;
+                    if (p == null || p is ArmorPlateCollider) continue;
+                    var c = p.Collider;
+                    if (c == null) continue;
+                    var type = p.BodyPartColliderType;
+                    int i = Slot(type);
+                    if (i >= 0 && all[i] == null) all[i] = c;
+                    int z = (int)type * 2;
                     if (z < 0 || z >= zones.Length) continue;
-                    if (zones[z] == null) zones[z] = p.Collider;
-                    else if (zones[z + 1] == null && zones[z] != p.Collider) zones[z + 1] = p.Collider;
+                    if (zones[z] == null) zones[z] = c;
+                    else if (zones[z + 1] == null && zones[z] != c) zones[z + 1] = c;
                 }
                 s.Hitboxes = all;
                 s.Zones = zones;
-                if (!_logged) _logged = LogOnce(s, all);
             }
             catch (Exception ex) { s.HitboxesFound = true; Log.ErrorOnce("aim.hitboxes", ex); }
             return s.Hitboxes;
-        }
-
-        private static bool LogOnce(PlayerState s, Collider[] all)
-        {
-            var sb = new StringBuilder("Aim: hitboxes found:");
-            int n = 0;
-            for (int i = 0; i < all.Length; i++)
-            {
-                if (all[i] == null) continue;
-                n++;
-                float gap = (all[i].bounds.center - s.BonePos((Bone)i)).magnitude;
-                if (gap > 1.5f) return false;
-                sb.Append(' ').Append((Bone)i).Append(' ').Append(all[i].GetType().Name.Replace("Collider", ""))
-                  .Append(" +").Append((gap * 100f).ToString("0")).Append("cm;");
-            }
-            if (n == 0) sb.Append(" none");
-            var zones = s.Zones;
-            if (zones != null)
-            {
-                sb.Append(" zones:");
-                for (int i = 0; i < zones.Length; i++)
-                {
-                    if (zones[i] == null) continue;
-                    Vector3 size = zones[i].bounds.size * 100f;
-                    sb.Append(' ').Append((EBodyPartColliderType)(i / 2)).Append(i % 2 == 1 ? "#2 " : " ")
-                      .Append(size.x.ToString("0")).Append('x').Append(size.y.ToString("0")).Append('x').Append(size.z.ToString("0")).Append("cm;");
-                }
-            }
-            Log.Detail(sb.ToString());
-            return true;
         }
     }
 }

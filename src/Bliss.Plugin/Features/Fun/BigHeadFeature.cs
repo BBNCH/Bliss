@@ -3,11 +3,12 @@ using System.Collections.Generic;
 using Bliss.Core;
 using Bliss.Game;
 using Bliss.Menu;
+using EFT.Interactive;
 using UnityEngine;
 
 namespace Bliss.Features.Fun
 {
-    [Phase(9)]
+    [Order(320)]
     public sealed class BigHeadFeature : Feature
     {
         public sealed class Config
@@ -26,8 +27,12 @@ namespace Bliss.Features.Fun
 
         private sealed class Head
         {
+            public bool Mine;
             public Transform Bone;
             public Vector3 BoneScale;
+            public SphereCollider Ball;
+            public float BallRadius, BallShrunk = 1f;
+            public Vector3 BallCenter;
             public Transform[] Hitboxes;
             public Vector3[] HitboxScales;
             public Vector3[] HitboxLocal;
@@ -36,6 +41,8 @@ namespace Bliss.Features.Fun
 
         private readonly Dictionary<int, Head> _heads = new Dictionary<int, Head>();
         private readonly List<int> _gone = new List<int>();
+        private readonly HashSet<int> _bodies = new HashSet<int>();
+        private float _nextBodies;
 
         public override void Update()
         {
@@ -47,15 +54,9 @@ namespace Bliss.Features.Fun
             if (!_cfg.Enabled || !GameState.InRaid || GameState.Panic) { RestoreAll(); return; }
             try
             {
-                var me = GameState.Local;
-                foreach (var s in GameState.Players)
-                {
-                    if (s?.Player == null || s.Player == me) continue;
-                    var bone = s.Head;
-                    if (bone == null) continue;
-                    int key = bone.GetInstanceID();
-                    if (!_heads.TryGetValue(key, out var h)) _heads[key] = h = Track(bone);
-                }
+                Add(GameState.Local.PlayerBones?.Head?.Original, true);
+                foreach (var s in GameState.Players) Add(s.Head);
+                if (Time.unscaledTime >= _nextBodies) { _nextBodies = Time.unscaledTime + 1f; AddBodies(); }
 
                 float size = Mathf.Clamp(_cfg.Size, 1f, 6f);
                 _gone.Clear();
@@ -64,11 +65,13 @@ namespace Bliss.Features.Fun
                     var h = kv.Value;
                     if (h.Bone == null) { _gone.Add(kv.Key); continue; }
                     h.Bone.localScale = h.BoneScale * size;
+                    bool grow = _cfg.Hitboxes && !h.Mine;
+                    Shrink(h, grow ? 1f : size);
                     for (int i = 0; i < h.Hitboxes.Length; i++)
                     {
                         var t = h.Hitboxes[i];
                         if (t == null) continue;
-                        if (_cfg.Hitboxes) { t.localScale = h.HitboxScales[i]; t.localPosition = h.HitboxLocal[i]; }
+                        if (grow) { t.localScale = h.HitboxScales[i]; t.localPosition = h.HitboxLocal[i]; }
                         else
                         {
                             t.localScale = h.HitboxScales[i] / size;
@@ -81,11 +84,41 @@ namespace Bliss.Features.Fun
             catch (Exception ex) { Log.ErrorOnce("bighead.update", ex); }
         }
 
+        private void Add(Transform bone, bool mine = false)
+        {
+            if (bone == null) return;
+            int key = bone.GetInstanceID();
+            if (!_heads.ContainsKey(key)) _heads[key] = Track(bone, mine);
+        }
+
+        private void AddBodies()
+        {
+            var list = GameState.World.LootItems;
+            if (list == null) return;
+            for (int i = 0; i < list.Count; i++)
+            {
+                if (!(list.GetByIndex(i) is Corpse c) || c == null || !_bodies.Add(c.GetInstanceID())) continue;
+                var bones = c.PlayerBody?.SkeletonRootJoint?.Bones;
+                if (bones == null) continue;
+                foreach (var kv in bones)
+                    if (kv.Key.EndsWith("HumanHead", StringComparison.Ordinal)) { Add(kv.Value); break; }
+            }
+        }
+
+        private static void Shrink(Head h, float times)
+        {
+            if (h.BallShrunk == times || h.Ball == null) return;
+            h.BallShrunk = times;
+            h.Ball.radius = h.BallRadius / times;
+            h.Ball.center = h.BallCenter / times;
+        }
+
         private static readonly List<Transform> _boxes = new List<Transform>(16);
 
-        private static Head Track(Transform bone)
+        private static Head Track(Transform bone, bool mine)
         {
-            var h = new Head { Bone = bone, BoneScale = bone.localScale };
+            var h = new Head { Bone = bone, BoneScale = bone.localScale, Mine = mine, Ball = bone.GetComponent<SphereCollider>() };
+            if (h.Ball != null) { h.BallRadius = h.Ball.radius; h.BallCenter = h.Ball.center; }
             _boxes.Clear();
             foreach (var c in bone.GetComponentsInChildren<BodyPartCollider>(true))
             {
@@ -96,18 +129,21 @@ namespace Bliss.Features.Fun
                 for (int j = 0; j < _boxes.Count; j++)
                     if (j != i && _boxes[i].IsChildOf(_boxes[j])) { _boxes.RemoveAt(i); break; }
             h.Hitboxes = _boxes.ToArray();
-            h.HitboxScales = Array.ConvertAll(h.Hitboxes, t => t.localScale);
-            h.HitboxLocal = Array.ConvertAll(h.Hitboxes, t => t.localPosition);
-            h.HitboxInBone = Array.ConvertAll(h.Hitboxes, t => bone.InverseTransformPoint(t.position));
+            h.HitboxScales = Array.ConvertAll<Transform, Vector3>(h.Hitboxes, t => t.localScale);
+            h.HitboxLocal = Array.ConvertAll<Transform, Vector3>(h.Hitboxes, t => t.localPosition);
+            h.HitboxInBone = Array.ConvertAll<Transform, Vector3>(h.Hitboxes, t => bone.InverseTransformPoint(t.position));
             return h;
         }
 
         private void RestoreAll()
         {
+            _bodies.Clear();
+            _nextBodies = 0f;
             if (_heads.Count == 0) return;
             foreach (var h in _heads.Values)
             {
                 if (h.Bone != null) h.Bone.localScale = h.BoneScale;
+                Shrink(h, 1f);
                 for (int i = 0; i < h.Hitboxes.Length; i++)
                     if (h.Hitboxes[i] != null) { h.Hitboxes[i].localScale = h.HitboxScales[i]; h.Hitboxes[i].localPosition = h.HitboxLocal[i]; }
             }
@@ -119,7 +155,7 @@ namespace Bliss.Features.Fun
         public override void DrawMenu(Ui ui)
         {
             ui.Separator();
-            ui.Tip("Everyone else gets a giant head (helmets grow too)");
+            ui.Tip("You and everyone else get a giant head");
             ui.Toggle("Big heads", ref _cfg.Enabled, ref _cfg.Key);
             ui.Slider("Head size", ref _cfg.Size, 1.2f, 5f, 1, "x");
             ui.Tip("The head hitbox grows with the head");

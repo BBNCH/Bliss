@@ -9,12 +9,14 @@ using Bliss.Render;
 using EFT;
 using EFT.Interactive;
 using HarmonyLib;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
+using SPTushonka.Reflection.Patching;
 using UnityEngine;
 using UnityEngine.Rendering;
 
 namespace Bliss.Features.Esp
 {
-    [Phase(4)]
+    [Order(40)]
     public sealed class ChamsFeature : Feature
     {
         public enum Style { Hologram, Glossy, Phantom, Solid }
@@ -67,13 +69,7 @@ namespace Bliss.Features.Esp
         private Material _invisible;
         private readonly Dictionary<Renderer, Material[]> _originals = new Dictionary<Renderer, Material[]>();
 
-        private CommandBuffer _cmd, _cmdOptic;
-        private Camera _attachedTo;
-
-        private Camera _opticAttached;
-        private CameraEvent _opticEvent = CameraEvent.AfterImageEffects;
-
-        private bool _active;
+        private ScreenPasses.Layer _onMain, _onScope;
         private static readonly int ID_RT = Shader.PropertyToID("_BlissChamsRT");
 
         private readonly Dictionary<Material, Material>[] _copies =
@@ -98,63 +94,57 @@ namespace Bliss.Features.Esp
         private readonly HashSet<Renderer> _noOcclusion = new HashSet<Renderer>();
         private readonly List<Component> _drop = new List<Component>();
         private readonly List<Corpse> _corpses = new List<Corpse>(32);
-        private static readonly AccessTools.FieldRef<Corpse, PlayerBody> _corpseBody = AccessTools.FieldRefAccess<Corpse, PlayerBody>("PlayerBody");
         private float _nextCorpses;
         private GameWorld _world;
 
-        private static readonly AccessTools.FieldRef<LootItem, DisablerCullingObject> _lootCulling =
-            AccessTools.FieldRefAccess<LootItem, DisablerCullingObject>("CullingObject");
-        private static readonly MethodInfo _unregister = AccessTools.Method(typeof(LootItem), "UnregisterFromCullingObject", Type.EmptyTypes);
-        private static readonly MethodInfo _register = AccessTools.Method(typeof(LootItem), "RegisterInCullingObject", Type.EmptyTypes);
         private readonly HashSet<Corpse> _unculled = new HashSet<Corpse>();
         private static readonly HashSet<LootItem> _reculled = new HashSet<LootItem>();
         private static bool _registering;
 
-        public override void Init()
-        {
-            try
-            {
-                if (_register == null || _unregister == null) { Log.Warn("Chams: loot culling methods not found; resting bodies far away may not get chams"); return; }
-                Plugin.Harmony.Patch(_register, postfix: new HarmonyMethod(typeof(ChamsFeature), nameof(RegisterPostfix)));
-            }
-            catch (Exception ex) { Log.ErrorOnce("chams.cullpatch", ex); }
-        }
+        public override void Init() => Hooks.Enable(new CorpseCullingPatch());
 
-        private static void RegisterPostfix(LootItem __instance)
+        private sealed class CorpseCullingPatch : ModulePatch
         {
-            if (!_registering && __instance is Corpse) _reculled.Add(__instance);
+            protected override MethodBase GetTargetMethod() =>
+                AccessTools.Method(typeof(LootItem), nameof(LootItem.RegisterInCullingObject), Type.EmptyTypes);
+
+            [PatchPostfix]
+            private static void Postfix(LootItem __instance)
+            {
+                try { if (!_registering && __instance is Corpse) _reculled.Add(__instance); }
+                catch (Exception ex) { Log.ErrorOnce("chams.register", ex); }
+            }
         }
 
         private void Uncull(Corpse c)
         {
             bool again = _reculled.Remove(c);
-            if (_unregister == null || _lootCulling(c) == null || (_unculled.Contains(c) && !again)) return;
-            try { _unregister.Invoke(c, null); _unculled.Add(c); }
+            if (c.CullingObject == null || (_unculled.Contains(c) && !again)) return;
+            try { c.UnregisterFromCullingObject(); _unculled.Add(c); }
             catch (Exception ex) { Log.ErrorOnce("chams.uncull", ex); }
         }
 
         private void Recull(Corpse c)
         {
-            if (!_unculled.Remove(c) || c == null || _register == null) return;
+            if (!_unculled.Remove(c) || c == null) return;
             _registering = true;
-            try { _register.Invoke(c, null); }
+            try { c.RegisterInCullingObject(); }
             catch (Exception ex) { Log.ErrorOnce("chams.recull", ex); }
             finally { _registering = false; }
         }
+
+        // Frame
 
         public override void LateUpdate()
         {
             if (Hotkey.Down(_cfg.ToggleKey)) { _cfg.Master = !_cfg.Master; MenuSystem.MarkDirty(); }
 
             if (GameState.World != _world) { ForgetAll(); _world = GameState.World; }
-            _active = false;
-            _cmd?.Clear();
-            _cmdOptic?.Clear();
             if (!GameState.InRaid || !_cfg.Master || _failed || GameState.Panic) { if (_players.Count > 0) ForgetAll(); return; }
             if (!EnsureResources()) return;
 
             try { Build(); }
-            catch (Exception ex) { Log.ErrorOnce("chams.build", ex); _active = false; }
+            catch (Exception ex) { Log.ErrorOnce("chams.build", ex); }
         }
 
         private bool EnsureResources()
@@ -172,9 +162,8 @@ namespace Bliss.Features.Esp
             if (_invisibleShader != null && _invisibleShader.isSupported)
                 _invisible = new Material(_invisibleShader) { name = "Bliss.Invisible", hideFlags = HideFlags.DontUnloadUnusedAsset };
             else Log.Warn("Invisible shader missing; self chams will cover your body instead of being see-through.");
-            _cmd = new CommandBuffer { name = "Bliss.Chams" };
-            _cmdOptic = new CommandBuffer { name = "Bliss.ChamsScope" };
-            Camera.onPreRender += OnPreRender;
+            _onMain = (cmd, cam, dst, w, h) => Record(cmd, cam, dst, w, h, true);
+            _onScope = (cmd, cam, dst, w, h) => Record(cmd, cam, dst, w, h, false);
             return true;
         }
 
@@ -182,8 +171,6 @@ namespace Bliss.Features.Esp
         {
             var cam = GameCamera.Current;
             if (cam == null) return;
-            Attach(cam);
-            AttachOptic(GameCamera.Optic);
 
             _scanBudget = ScansPerFrame;
             foreach (var t in _players.Values) t.Seen = false;
@@ -197,7 +184,7 @@ namespace Bliss.Features.Esp
                 Vector3 eye = cam.transform.position;
                 float max2 = _cfg.MaxDistance * _cfg.MaxDistance;
                 foreach (var c in _corpses)
-                    if (c != null && _corpseBody(c) != null && (c.transform.position - eye).sqrMagnitude <= max2) { Uncull(c); Touch(c, 2); }
+                    if (c != null && c.PlayerBody != null && ((Vector3)c.transform.position - eye).sqrMagnitude <= max2) { Uncull(c); Touch(c, 2); }
             }
 
             _drop.Clear();
@@ -206,33 +193,21 @@ namespace Bliss.Features.Esp
             if (_players.Count == 0) return;
 
             UpdateMaterials();
-            _active = true;
-        }
-
-        private void OnPreRender(Camera cam)
-        {
-            if (cam == null || !_active || (cam != _attachedTo && cam != _opticAttached)) return;
-            long t0 = FeatureRegistry.Stamp();
-            try
-            {
-                if (cam == _attachedTo) Record(_cmd, cam, true);
-                else Record(_cmdOptic, cam, false);
-            }
-            catch (Exception ex) { Log.ErrorOnce("chams.record", ex); _cmd.Clear(); _cmdOptic.Clear(); }
-            FeatureRegistry.AddCost(Id, t0);
+            ScreenPasses.Main.Set(ScreenPasses.Chams, _onMain);
+            ScreenPasses.Scope.Set(ScreenPasses.Chams, _onScope);
         }
 
         private struct Draw { public Renderer R; public Material[] Mats; }
         private readonly List<Draw> _draws = new List<Draw>(512);
 
-        private void Record(CommandBuffer cmd, Camera cam, bool self)
+        private void Record(CommandBuffer cmd, Camera cam, RenderTargetIdentifier dst, int w, int h, bool self)
         {
-            cmd.Clear();
-
             _draws.Clear();
-            foreach (var t in _players.Values)
+            GeometryUtility.CalculateFrustumPlanes(cam, _planes);
+            foreach (var kv in _players)
             {
-                if (!self && t.Group == 0) continue;
+                var t = kv.Value;
+                if (t.Group == 0 ? !self : !InView(kv.Key)) continue;
                 for (int i = 0; i < t.All.Count; i++)
                 {
                     var r = t.All[i];
@@ -241,28 +216,9 @@ namespace Bliss.Features.Esp
             }
             if (_draws.Count == 0) return;
 
-            Rect rect = cam.rect;
-            bool scaled = self && (rect.width < 0.999f || rect.height < 0.999f) && rect.width > 0.01f && rect.height > 0.01f;
-            int tw = 0, th = 0;
-            if (scaled)
-            {
-                tw = Mathf.RoundToInt(cam.pixelWidth / rect.width);
-                th = Mathf.RoundToInt(cam.pixelHeight / rect.height);
-                scaled = tw > 0 && th > 0 && EnsureScaledTarget(tw, th);
-            }
-
-            if (scaled)
-            {
-                CameraGlobals.Write(cmd, cam, tw, th);
-                cmd.SetRenderTarget(_scaledRT);
-                cmd.SetViewport(new Rect(0f, 0f, tw, th));
-            }
-            else
-            {
-                CameraGlobals.Write(cmd, cam);
-                cmd.GetTemporaryRT(ID_RT, -1, -1, 24, FilterMode.Bilinear, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Default, 4);
-                cmd.SetRenderTarget(ID_RT);
-            }
+            CameraGlobals.Write(cmd, cam, w, h);
+            cmd.GetTemporaryRT(ID_RT, w, h, 24, FilterMode.Bilinear, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Default, 4);
+            cmd.SetRenderTarget(ID_RT);
             cmd.ClearRenderTarget(true, true, Color.clear);
 
             for (int i = 0; i < _draws.Count; i++)
@@ -278,83 +234,17 @@ namespace Bliss.Features.Esp
                     if (d.Mats[sm] != null) cmd.DrawRenderer(d.R, d.Mats[sm], sm, 1);
             }
 
-            if (scaled)
-            {
-                cmd.SetRenderTarget(BuiltinRenderTextureType.CameraTarget);
-                cmd.SetViewport(new Rect(0f, 0f, tw, th));
-                cmd.SetViewProjectionMatrices(Matrix4x4.identity, Matrix4x4.identity);
-                cmd.DrawMesh(FullScreenQuad(), Matrix4x4.identity, _compositeScaled, 0, 2);
-                cmd.SetViewProjectionMatrices(cam.worldToCameraMatrix, cam.projectionMatrix);
-                cmd.SetViewport(cam.pixelRect);
-                if (!_loggedScaled) { _loggedScaled = true; Log.Detail($"Chams: camera renders scaled ({rect.width:0.###} x {rect.height:0.###}, DLSS/FSR), drawing at {tw}x{th} over the whole frame"); }
-            }
-            else
-            {
-                cmd.Blit(ID_RT, BuiltinRenderTextureType.CameraTarget, _composite, 2);
-                cmd.ReleaseTemporaryRT(ID_RT);
-            }
+            cmd.Blit(ID_RT, dst, _composite, 2);
+            cmd.ReleaseTemporaryRT(ID_RT);
         }
 
-        private RenderTexture _scaledRT;
-        private Material _compositeScaled;
-        private static Mesh _quad;
-        private bool _loggedScaled;
+        private static readonly Il2CppStructArray<Plane> _planes = new Il2CppStructArray<Plane>(6);
 
-        private bool EnsureScaledTarget(int w, int h)
+        private static bool InView(Component p)
         {
-            try
-            {
-                if (_scaledRT == null || _scaledRT.width != w || _scaledRT.height != h)
-                {
-                    if (_scaledRT != null) { _scaledRT.Release(); UnityEngine.Object.Destroy(_scaledRT); }
-                    _scaledRT = new RenderTexture(w, h, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Default)
-                    {
-                        name = "Bliss.ChamsScaled", antiAliasing = 4, filterMode = FilterMode.Bilinear, hideFlags = HideFlags.DontSave
-                    };
-                    _scaledRT.Create();
-                }
-                if (_compositeScaled == null)
-                    _compositeScaled = new Material(_shader) { name = "Bliss.ChamsCompositeScaled", hideFlags = HideFlags.DontUnloadUnusedAsset };
-                if (_compositeScaled.mainTexture != _scaledRT) _compositeScaled.mainTexture = _scaledRT;
-                return true;
-            }
-            catch (Exception ex) { Log.ErrorOnce("chams.scaledrt", ex); return false; }
-        }
-
-        private static Mesh FullScreenQuad()
-        {
-            if (_quad != null) return _quad;
-            _quad = new Mesh { name = "Bliss.FullScreenQuad", hideFlags = HideFlags.DontSave };
-            _quad.vertices = new[] { new Vector3(-1f, -1f, 0f), new Vector3(-1f, 1f, 0f), new Vector3(1f, 1f, 0f), new Vector3(1f, -1f, 0f) };
-            _quad.uv = new[] { new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(1f, 0f) };
-            _quad.triangles = new[] { 0, 1, 2, 0, 2, 3 };
-            _quad.bounds = new Bounds(Vector3.zero, Vector3.one * 1e6f);
-            return _quad;
-        }
-
-        private static readonly CameraEvent[] ReticleEvents =
-            { CameraEvent.BeforeImageEffects, CameraEvent.AfterImageEffects, CameraEvent.AfterEverything };
-
-        private void AttachOptic(Camera optic)
-        {
-            if (optic == _opticAttached) return;
-            if (_opticAttached != null) { try { _opticAttached.RemoveCommandBuffer(_opticEvent, _cmdOptic); } catch (Exception) { } }
-            _opticAttached = optic;
-            if (optic == null) return;
-
-            _opticEvent = CameraEvent.AfterImageEffects;
-            foreach (var evt in ReticleEvents)
-            {
-                bool found = false;
-                foreach (var b in optic.GetCommandBuffers(evt))
-                    if (b != null && b.name != null && b.name.IndexOf("Retrice", StringComparison.OrdinalIgnoreCase) >= 0) { found = true; break; }
-                if (found) { _opticEvent = evt == CameraEvent.AfterEverything ? CameraEvent.AfterImageEffects : evt; break; }
-            }
-            var existing = optic.GetCommandBuffers(_opticEvent);
-            optic.RemoveCommandBuffers(_opticEvent);
-            optic.AddCommandBuffer(_opticEvent, _cmdOptic);
-            foreach (var b in existing) if (b != _cmdOptic) optic.AddCommandBuffer(_opticEvent, b);
-            Log.Detail($"Chams attached to scope camera '{optic.name}' at {_opticEvent}");
+            if (p == null) return false;
+            var at = p is Corpse c && c.TrackableTransform != null ? c.TrackableTransform : p.transform;
+            return GeometryUtility.TestPlanesAABB(_planes, new Bounds(at.position + Vector3.up, Vector3.one * 5f));
         }
 
         private static bool Drawable(Renderer r) =>
@@ -400,20 +290,22 @@ namespace Bliss.Features.Esp
             t.All.Clear(); t.Mats.Clear(); t.Real.Clear();
             var player = key as Player;
             var corpse = key as Corpse;
-            var body = player != null ? player.PlayerBody : corpse != null ? _corpseBody(corpse) : null;
+            var body = player != null ? player.PlayerBody : corpse != null ? corpse.PlayerBody : null;
             if (body == null) return;
             var g = GroupOf(t.Group);
 
             _scan.Clear();
-            body.GetRenderersNonAlloc(_scan);
-            int bodyCount = _scan.Count;
+            _bodyScan.Clear();
+            body.GetRenderersNonAlloc(_bodyScan);
+            int bodyCount = _bodyScan.Count;
+            for (int i = 0; i < bodyCount; i++) _scan.Add(_bodyScan[i]);
 
             _seen.Clear();
             for (int i = 0; i < bodyCount; i++) if (_scan[i] != null) _seen.Add(_scan[i]);
             var hands = player != null ? player.HandsController?.ControllerGameObject : null;
             if (hands != null)
             {
-                hands.GetComponentsInChildren(false, _handsScan);
+                Bridge.Find(hands, false, _handsScan);
                 foreach (var r in _handsScan) if (r != null && _seen.Add(r)) _scan.Add(r);
             }
 
@@ -457,7 +349,7 @@ namespace Bliss.Features.Esp
 
         private bool SameMaterials(Renderer r, Material[] real)
         {
-            r.GetSharedMaterials(_shared);
+            Bridge.Materials(r, _shared);
             if (real == null || _shared.Count != real.Length) return false;
             for (int i = 0; i < real.Length; i++)
             {
@@ -477,7 +369,7 @@ namespace Bliss.Features.Esp
 
         private Material[] RealMaterials(Renderer r)
         {
-            r.GetSharedMaterials(_shared);
+            Bridge.Materials(r, _shared);
             if (_shared.Count == 0) return null;
             _originals.TryGetValue(r, out var stored);
             var real = new Material[_shared.Count];
@@ -493,7 +385,7 @@ namespace Bliss.Features.Esp
         private void Hide(Renderer r, Material[] real)
         {
             _originals[r] = real;
-            r.GetSharedMaterials(_shared);
+            Bridge.Materials(r, _shared);
             bool allOurs = _shared.Count == real.Length;
             for (int i = 0; allOurs && i < _shared.Count; i++) allOurs = _shared[i] == _invisible;
             if (allOurs) return;
@@ -510,6 +402,7 @@ namespace Bliss.Features.Esp
 
         private readonly HashSet<Renderer> _seen = new HashSet<Renderer>();
         private readonly List<Renderer> _handsScan = new List<Renderer>(32);
+        private readonly Il2CppSystem.Collections.Generic.List<Renderer> _bodyScan = new Il2CppSystem.Collections.Generic.List<Renderer>();
 
         private static readonly Dictionary<Renderer, bool> _isWeapon = new Dictionary<Renderer, bool>(1024);
 
@@ -536,10 +429,10 @@ namespace Bliss.Features.Esp
 
         private void Forget(Component p)
         {
-            if (p != null && _players.TryGetValue(p, out var t))
+            if (!ReferenceEquals(p, null) && _players.TryGetValue(p, out var t))
             {
                 foreach (var r in t.All)
-                    if (r != null && _noOcclusion.Remove(r)) r.allowOcclusionWhenDynamic = true;
+                    if (_noOcclusion.Remove(r) && r != null) r.allowOcclusionWhenDynamic = true;
                 foreach (var r in t.Hidden) Unhide(r);
             }
             if (p is Corpse c) Recull(c);
@@ -563,20 +456,9 @@ namespace Bliss.Features.Esp
                 foreach (var m in d.Values) if (m != null) UnityEngine.Object.Destroy(m);
                 d.Clear();
             }
-            if (_scaledRT != null) { _scaledRT.Release(); UnityEngine.Object.Destroy(_scaledRT); _scaledRT = null; }
         }
 
-        private void Attach(Camera cam)
-        {
-            if (cam == _attachedTo) return;
-            if (_attachedTo != null) { try { _attachedTo.RemoveCommandBuffer(CameraEvent.AfterImageEffects, _cmd); } catch (Exception) { } }
-            _attachedTo = cam;
-            var existing = cam.GetCommandBuffers(CameraEvent.AfterImageEffects);
-            cam.RemoveCommandBuffers(CameraEvent.AfterImageEffects);
-            cam.AddCommandBuffer(CameraEvent.AfterImageEffects, _cmd);
-            foreach (var b in existing) cam.AddCommandBuffer(CameraEvent.AfterImageEffects, b);
-            Log.Detail($"Chams attached to '{cam.name}'");
-        }
+        // Materials
 
         private static readonly int ID_MainTex = Shader.PropertyToID("_MainTex");
         private static readonly int ID_BumpMap = Shader.PropertyToID("_BumpMap");
@@ -696,6 +578,8 @@ namespace Bliss.Features.Esp
             d.a = a;
             return d;
         }
+
+        // Menu
 
         private static readonly string[] StyleNames = { "Hologram", "Glossy", "Phantom", "Solid" };
         private const string StyleTip =

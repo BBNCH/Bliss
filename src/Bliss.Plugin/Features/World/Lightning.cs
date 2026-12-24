@@ -99,7 +99,7 @@ namespace Bliss.Features.World
 
             Vector3 foot = eye + _dir * dist;
             float groundY = eye.y - 2f;
-            if (Physics.Raycast(new Vector3(foot.x, eye.y + 300f, foot.z), Vector3.down, out var hit, 700f, Game.GameState.LineOfSightMask))
+            if (Physics.Raycast(new Vector3(foot.x, eye.y + 300f, foot.z), Vector3.down, out var hit, 700f, Game.GameState.LineOfSightMask, QueryTriggerInteraction.Ignore))
                 groundY = hit.point.y;
             foot.y = groundY;
             Vector3 top = new Vector3(foot.x, eye.y + UnityEngine.Random.Range(180f, 260f), foot.z) +
@@ -167,9 +167,6 @@ namespace Bliss.Features.World
                     foreach (var c in Resources.FindObjectsOfTypeAll<AudioClip>())
                         if (c != null && c.name.IndexOf("thunder", StringComparison.OrdinalIgnoreCase) >= 0) found.Add(c);
                     _thunder = found.ToArray();
-                    Log.Detail(_thunder.Length > 0
-                        ? "Atmosphere: thunder sounds found: " + string.Join(", ", Array.ConvertAll(_thunder, c => c.name))
-                        : "Atmosphere: no thunder sound loaded in the game; lightning stays silent");
                 }
                 if (_thunder == null || _thunder.Length == 0) return;
                 if (_audio == null)

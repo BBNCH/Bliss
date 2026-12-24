@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using Bliss.Core;
-using Newtonsoft.Json.Linq;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using UnityEngine;
 
 namespace Bliss.Features.Fun.Models
@@ -33,7 +33,7 @@ namespace Bliss.Features.Fun.Models
                 try
                 {
                     var tex = new Texture2D(2, 2, TextureFormat.RGBA32, true, false) { name = "Bliss.Fx." + name, wrapMode = TextureWrapMode.Clamp, hideFlags = HideFlags.DontSave };
-                    if (tex.LoadImage(File.ReadAllBytes(png), true)) e.Texture = tex;
+                    if (tex.LoadImage((Il2CppStructArray<byte>)File.ReadAllBytes(png), true)) e.Texture = tex;
                     else { UnityEngine.Object.Destroy(tex); Log.Warn($"Model effect texture {name}.png could not be read"); }
                     string sheet = Path.Combine(_dir, name + ".json");
                     if (e.Texture != null && File.Exists(sheet))
@@ -95,7 +95,7 @@ namespace Bliss.Features.Fun.Models
             {
                 name = "Bliss.Fx." + kind, wrapMode = TextureWrapMode.Clamp, hideFlags = HideFlags.DontSave, filterMode = FilterMode.Trilinear,
             };
-            t.SetPixels32(px);
+            t.SetPixels32(px.ToGame());
             t.Apply(true, true);
             _drawn[kind] = t;
             return t;

@@ -3,8 +3,8 @@ using System.Collections.Generic;
 using Bliss.Core;
 using Comfort.Common;
 using EFT;
-using EFT.HealthSystem;
 using EFT.InventoryLogic;
+using EFT.SynchronizableObjects;
 using UnityEngine;
 
 namespace Bliss.Game
@@ -24,8 +24,6 @@ namespace Bliss.Game
         public int ArmorClass;
         public int HeadArmorClass;
         public string Weapon = "";
-        public int Ammo, AmmoMax;
-        public string FireMode = "";
         public bool Aiming;
         public int Version;
 
@@ -96,7 +94,6 @@ namespace Bliss.Game
                 {
                     _losMask = LayerMask.GetMask("HighPolyCollider", "Terrain", "Environment");
                     if (_losMask == 0) _losMask = Physics.DefaultRaycastLayers;
-                    Log.Detail($"Line of sight mask: 0x{_losMask:X}");
                 }
                 return _losMask;
             }
@@ -153,6 +150,8 @@ namespace Bliss.Game
                 foreach (var p in _gone) _cache.Remove(p);
             }
         }
+
+        // One time facts
 
         private static bool NotReallyThere(Player p)
         {
@@ -232,12 +231,14 @@ namespace Bliss.Game
             }
         }
 
+        // Periodic facts
+
         private static void RefreshSlow(PlayerState s, float now)
         {
             var p = s.Player;
             float hpWas = s.Hp, hpMaxWas = s.HpMax;
-            string weaponWas = s.Weapon, modeWas = s.FireMode;
-            int ammoWas = s.Ammo, ammoMaxWas = s.AmmoMax, armorWas = s.ArmorClass, headWas = s.HeadArmorClass;
+            string weaponWas = s.Weapon;
+            int armorWas = s.ArmorClass, headWas = s.HeadArmorClass;
             bool aimWas = s.Aiming;
             try
             {
@@ -252,13 +253,6 @@ namespace Bliss.Game
                 var item = hands?.Item;
                 if (!ReferenceEquals(item, s.LastItem)) { s.LastItem = item; s.Weapon = item != null ? ShortName(item) : ""; }
                 s.Aiming = hands is Player.FirearmController fc && fc.IsAiming;
-                if (item is Weapon w)
-                {
-                    s.Ammo = w.GetCurrentMagazineCount() + w.ChamberAmmoCount;
-                    s.AmmoMax = w.GetCurrentMagazine()?.MaxCount ?? 0;
-                    s.FireMode = FireModeName(w.SelectedFireMode);
-                }
-                else { s.Ammo = s.AmmoMax = 0; s.FireMode = ""; }
             }
             catch (Exception ex) { Log.ErrorOnce("gamestate.hands", ex); }
 
@@ -269,9 +263,22 @@ namespace Bliss.Game
                 catch (Exception ex) { Log.ErrorOnce("gamestate.armor", ex); }
             }
 
-            if (s.Hp != hpWas || s.HpMax != hpMaxWas || !ReferenceEquals(s.Weapon, weaponWas) || !ReferenceEquals(s.FireMode, modeWas) ||
-                s.Ammo != ammoWas || s.AmmoMax != ammoMaxWas || s.ArmorClass != armorWas || s.HeadArmorClass != headWas || s.Aiming != aimWas)
+            if (s.Hp != hpWas || s.HpMax != hpMaxWas || !ReferenceEquals(s.Weapon, weaponWas) ||
+                s.ArmorClass != armorWas || s.HeadArmorClass != headWas || s.Aiming != aimWas)
                 s.Version++;
+        }
+
+        private static readonly List<AirdropSynchronizableObject> _airdrops = new List<AirdropSynchronizableObject>(4);
+
+        // Crates dropped this raid
+        public static List<AirdropSynchronizableObject> Airdrops()
+        {
+            _airdrops.Clear();
+            var objects = World != null ? World.SynchronizableObjectLogicProcessor?.GetSynchronizableObjects() : null;
+            if (objects != null)
+                foreach (var o in objects)
+                    if (o is AirdropSynchronizableObject a && a != null && a.IsInited && a.gameObject.activeInHierarchy) _airdrops.Add(a);
+            return _airdrops;
         }
 
         public static bool Alive(Player p)

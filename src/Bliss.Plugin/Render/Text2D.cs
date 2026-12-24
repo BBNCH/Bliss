@@ -7,8 +7,6 @@ namespace Bliss.Render
     {
         private static TextMeshProUGUI _measure;
 
-        public static int LabelsUsed => DrawLayer.TotalLabels;
-
         public static float LineHeight(float size) => Mathf.Ceil(size * 1.25f);
 
         public static Vector2 Measure(string text, float size, Weight weight = Weight.Regular)
@@ -18,8 +16,8 @@ namespace Bliss.Render
             {
                 var root = DrawLayer.Default?.TextRoot;
                 if (root == null) return Vector2.zero;
-                var go = new GameObject("Bliss.Measure", typeof(RectTransform));
-                go.transform.SetParent(root, false);
+                var go = new GameObject("Bliss.Measure");
+                go.AddComponent<RectTransform>().SetParent(root, false);
                 _measure = go.AddComponent<TextMeshProUGUI>();
                 _measure.raycastTarget = false;
                 _measure.enableWordWrapping = false;
@@ -71,13 +69,14 @@ namespace Bliss.Render
             if (DrawLayer.Bad(px) || !(pxSize > 0f && pxSize < 10000f)) { DrawLayer.CountBad(1, !(px.x + px.y + pxSize < float.PositiveInfinity)); return; }
             var label = layer.NextLabel();
             var tmp = label.Tmp;
-            if (tmp.font != font) tmp.font = font;
-            if (tmp.fontSharedMaterial != mat) tmp.fontSharedMaterial = mat;
-            if (tmp.text != text) tmp.text = text;
-            if (!Mathf.Approximately(tmp.fontSize, pxSize)) tmp.fontSize = pxSize;
-            if (tmp.alignment != align) tmp.alignment = align;
-            tmp.color = color;
-            label.Rect.anchoredPosition = px;
+            if (!ReferenceEquals(label.Font, font)) { label.Font = font; tmp.font = font; label.Mat = null; }
+            if (!ReferenceEquals(label.Mat, mat)) { label.Mat = mat; tmp.fontSharedMaterial = mat; }
+            if (label.Text != text) { label.Text = text; tmp.text = text; }
+            if (!Mathf.Approximately(label.Size, pxSize)) { label.Size = pxSize; tmp.fontSize = pxSize; }
+            if (label.Align != align) { label.Align = align; tmp.alignment = align; }
+            int rgba = System.Runtime.CompilerServices.Unsafe.BitCast<Color32, int>(color);
+            if (label.Rgba != rgba) { label.Rgba = rgba; tmp.color = color; }
+            if (label.At != px) { label.At = px; label.Rect.anchoredPosition = px; }
             if (!label.Active) { label.Active = true; tmp.enabled = true; }
         }
     }

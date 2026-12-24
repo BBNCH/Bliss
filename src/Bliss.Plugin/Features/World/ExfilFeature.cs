@@ -6,13 +6,12 @@ using Bliss.Menu;
 using Bliss.Render;
 using EFT;
 using EFT.Interactive;
-using HarmonyLib;
 using TMPro;
 using UnityEngine;
 
 namespace Bliss.Features.World
 {
-    [Phase(7)]
+    [Order(140)]
     public sealed class ExfilFeature : Feature
     {
         public sealed class Config
@@ -55,19 +54,6 @@ namespace Bliss.Features.World
         private GameWorld _world;
         private float _next;
 
-        private static AccessTools.FieldRef<TransitController, Dictionary<int, TransitPoint>> _transitPoints;
-        private static AccessTools.FieldRef<TransitPoint, JsonType.LocationSettings.Location.TransitParameters> _transitParams;
-
-        public override void Init()
-        {
-            try
-            {
-                _transitPoints = AccessTools.FieldRefAccess<TransitController, Dictionary<int, TransitPoint>>("pointsById");
-                _transitParams = AccessTools.FieldRefAccess<TransitPoint, JsonType.LocationSettings.Location.TransitParameters>("parameters");
-            }
-            catch (Exception ex) { Log.ErrorOnce("exfils.fields", ex); }
-        }
-
         public override void Update()
         {
             Hotkey.Toggle(_cfg.Key, ref _cfg.Enabled, "Exfils");
@@ -107,15 +93,14 @@ namespace Bliss.Features.World
                 if (secret != null) foreach (var p in secret) if (p != null) AddPoint(p, "secret");
             }
 
-            if (_cfg.Transits && _transitPoints != null)
+            if (_cfg.Transits)
             {
-                var tc = _world.TransitController;
-                var points = tc != null ? _transitPoints(tc) : null;
+                var points = _world.TransitController?.pointsById;
                 if (points != null)
                     foreach (var tp in points.Values)
                     {
                         if (tp == null) continue;
-                        var prm = _transitParams != null ? _transitParams(tp) : null;
+                        var prm = tp.parameters;
                         string name = prm != null ? Localize(prm.name) : tp.name;
                         _entries.Add(new Entry
                         {

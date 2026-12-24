@@ -1,16 +1,25 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using Bliss.Core;
 using Bliss.Game;
 using Bliss.Menu;
 using Bliss.Render;
+using Comfort.Common;
+using EFT;
 using EFT.Animations;
+using EFT.CameraControl;
+using EFT.InventoryLogic;
 using HarmonyLib;
+using RenderStackStructure.Core;
+using RenderStackStructure.ThermalVisionStructure;
+using SPTushonka.Reflection.Patching;
 using UnityEngine;
+using FX = RenderStackStructure.ImageEffects;
 
 namespace Bliss.Features.Cameras
 {
-    [Phase(7)]
+    [Order(180)]
     public sealed class VisionFeature : Feature
     {
         public enum ThermalStyle { Light, Fusion, Rainbow, WhiteHot, BlackHot }
@@ -41,115 +50,64 @@ namespace Bliss.Features.Cameras
 
         private static bool _hideEffects, _hideVisor;
 
-        private static readonly string[] EffectTypes =
+        private static readonly Type[] ScreenEffects =
         {
-            "CC_FastVignette", "CC_DoubleVision", "CC_HueFocus", "CC_RadialBlur", "CC_Blend", "CC_Wiggle",
-            "BloodOnScreen", "GrenadeFlashScreenEffect", "EyeBurn", "FrostbiteEffect", "ScreenWater", "RainScreenDrops",
+            typeof(FX.FastVignetteStructure.FastVignette), typeof(FX.DoubleVisionStructure.DoubleVision), typeof(FX.HueFocusStructure.HueFocus),
+            typeof(FX.RadialBlurStructure.RadialBlur), typeof(FX.BlendStructure.Blend), typeof(FX.WiggleStructure.Wiggle),
+            typeof(FX.BloodOnScreenStructure.BloodOnScreen), typeof(FX.GrenadeFlashEffectStructure.GrenadeFlashScreenEffect),
+            typeof(FX.EyeBurnStructure.EyeBurn), typeof(FX.FrostbiteStructure.FrostbiteEffect), typeof(FX.ScreenWaterStructure.ScreenWater),
+            typeof(FX.RainScreenDropsStructure.RainScreenDrops), typeof(FX.TearsEffectStructure.TearsEffect), typeof(FX.InfectionEffectStructure.InfectionEffect),
         };
-        private static readonly string[] VisorTypes = { "VisorEffect", "BSG.CameraEffects.TextureMask" };
-
-        private static Action<ThermalVision, bool> _thermalSwitch;
-        private static Action<BSG.CameraEffects.NightVision, bool> _nightSwitch;
-        private static Action<BSG.CameraEffects.TextureMask, BSG.CameraEffects.ITextureMaskHolder, bool> _maskHold;
 
         public override void Init()
         {
-            int patched = Patch(EffectTypes, nameof(EffectPrefix)) + Patch(VisorTypes, nameof(VisorPrefix));
-            Log.Detail($"Vision: {patched} screen effects patched");
-
-            try
-            {
-                var nvType = typeof(BSG.CameraEffects.NightVision);
-                var preCull = AccessTools.Method(nvType, "OnPreCull");
-                var idField = AccessTools.Field(nvType, "_nightVisionOn");
-                if (preCull == null || idField == null) Log.Warn("Vision: NightVision.OnPreCull not found, no visor keeps the goggle picture");
-                else
-                {
-                    _nvOnId = (int)idField.GetValue(null);
-                    _nvCB = AccessTools.FieldRefAccess<BSG.CameraEffects.NightVision, UnityEngine.Rendering.CommandBuffer>("_nightVisionCB");
-                    _nvSsaa = AccessTools.Field(nvType, "_ssaaPropagator");
-                    _nvSetMat = _nvSsaa != null ? AccessTools.Method(_nvSsaa.FieldType, "SetNightVisionMaterial") : null;
-                    Plugin.Harmony.Patch(preCull, prefix: new HarmonyMethod(typeof(VisionFeature), nameof(NightPreCullPrefix)));
-                }
-            }
-            catch (Exception ex) { Log.ErrorOnce("vision.nvpatch", ex); }
-
-            try
-            {
-                _thermalSwitch = Delegate<Action<ThermalVision, bool>>(typeof(ThermalVision), "Switch");
-                _nightSwitch = Delegate<Action<BSG.CameraEffects.NightVision, bool>>(typeof(BSG.CameraEffects.NightVision), "Switch");
-                _maskHold = Delegate<Action<BSG.CameraEffects.TextureMask, BSG.CameraEffects.ITextureMaskHolder, bool>>(
-                    typeof(BSG.CameraEffects.TextureMask), "TryToEnable");
-            }
-            catch (Exception ex) { Log.ErrorOnce("vision.init", ex); }
-
-            try
-            {
-                _isHeadBob = AccessTools.FieldRefAccess<EFT.Animations.ValProcessor, bool>("_isHeadBobbing");
-                var getter = AccessTools.PropertyGetter(typeof(EFT.Animations.ValProcessor), "HeadBobbing");
-                if (getter == null) Log.Error("Vision: EFT.Animations.ValProcessor.HeadBobbing not found");
-                else Plugin.Harmony.Patch(getter, postfix: new HarmonyMethod(typeof(VisionFeature), nameof(HeadBobPostfix)));
-            }
-            catch (Exception ex) { Log.ErrorOnce("vision.headbob.patch", ex); }
+            foreach (var effect in ScreenEffects) Hooks.Enable(new EffectPatch(effect));
+            Hooks.Enable(new VisorPatch(typeof(FX.VisorEffectStructure.VisorEffect)));
+            Hooks.Enable(new VisorPatch(typeof(FX.TextureMaskStructure.TextureMask)));
+            Hooks.Enable(new NightPatch());
+            Hooks.Enable(new HeadBobPatch());
+            Hooks.Enable(new FlakesPatch());
         }
 
-        private static T Delegate<T>(Type type, string name) where T : Delegate
+        private sealed class EffectPatch : ModulePatch
         {
-            var m = AccessTools.Method(type, name);
-            if (m == null) { Log.Error($"Vision: {type.Name}.{name} not found"); return null; }
-            return AccessTools.MethodDelegate<T>(m);
-        }
+            private readonly Type _effect;
+            public EffectPatch(Type effect) : base("EffectPatch " + effect.Name) => _effect = effect;
+            protected override MethodBase GetTargetMethod() => AccessTools.Method(_effect, "Render");
 
-        private static int Patch(string[] types, string prefix)
-        {
-            int n = 0;
-            foreach (var name in types)
+            [PatchPrefix]
+            private static bool Prefix(ref RenderResult __result)
             {
-                try
-                {
-                    var t = AccessTools.TypeByName(name);
-                    var m = t != null ? AccessTools.Method(t, "OnRenderImage") : null;
-                    if (m == null) { Log.Warn($"Vision: {name}.OnRenderImage not found"); continue; }
-                    Plugin.Harmony.Patch(m, prefix: new HarmonyMethod(typeof(VisionFeature), prefix));
-                    n++;
-                }
-                catch (Exception ex) { Log.ErrorOnce("vision.patch." + name, ex); }
+                if (_hideEffects) __result = RenderResult.Skip;
+                return !_hideEffects;
             }
-            return n;
         }
 
-        private static int _nvOnId;
-        private static AccessTools.FieldRef<BSG.CameraEffects.NightVision, UnityEngine.Rendering.CommandBuffer> _nvCB;
-        private static System.Reflection.FieldInfo _nvSsaa;
-        private static System.Reflection.MethodInfo _nvSetMat;
-        private static readonly object[] _nullMaterial = { null };
-
-        private static bool NightPreCullPrefix(BSG.CameraEffects.NightVision __instance)
+        private sealed class VisorPatch : ModulePatch
         {
-            if (!_hideVisor || _nOurs || __instance == null) return true;
-            try
+            private readonly Type _effect;
+            public VisorPatch(Type effect) : base("VisorPatch " + effect.Name) => _effect = effect;
+            protected override MethodBase GetTargetMethod() => AccessTools.Method(_effect, "Render");
+
+            [PatchPrefix]
+            private static bool Prefix(ref RenderResult __result)
             {
-                if (!__instance.On) return true;
-                Shader.SetGlobalFloat(_nvOnId, 0f);
-                _nvCB(__instance)?.Clear();
-                var prop = _nvSsaa?.GetValue(__instance) as UnityEngine.Object;
-                if (prop != null) _nvSetMat?.Invoke(prop, _nullMaterial);
+                if (_hideVisor) __result = RenderResult.Skip;
+                return !_hideVisor;
+            }
+        }
+
+        private sealed class NightPatch : ModulePatch
+        {
+            protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(FX.NightVisionStructure.NightVision), "Render");
+
+            [PatchPrefix]
+            private static bool Prefix(ref RenderResult __result)
+            {
+                if (!_hideVisor || _nOurs) return true;
+                __result = RenderResult.Skip;
                 return false;
             }
-            catch (Exception ex) { Log.ErrorOnce("vision.nvskip", ex); return true; }
-        }
-
-        private static bool EffectPrefix(object[] __args) => !_hideEffects || !Pass(__args);
-        private static bool VisorPrefix(object[] __args) => !_hideVisor || !Pass(__args);
-
-        private static bool Pass(object[] args)
-        {
-            try
-            {
-                Graphics.Blit(args[0] as RenderTexture, args[1] as RenderTexture);
-                return true;
-            }
-            catch { return false; }
         }
 
         // Frame
@@ -174,12 +132,14 @@ namespace Bliss.Features.Cameras
             Thermal(_cfg.Thermal && !light && allowed);
             LightVision.Apply(cam, _cfg.Thermal && light && allowed, _cfg.Brightness / 100f * LightVision.FullIntensity, _cfg.NoFog);
             Night(_cfg.NightVision && !_cfg.Thermal && allowed);
+            HideNightLight();
         }
 
         public override void LateUpdate()
         {
             WeaponBob();
             UpdateFullbright();
+            _flakes = FlakeShare * (LightVision.Level + (_light != null ? _light.intensity : 0f));
         }
 
         public override void ListActive(List<string> into)
@@ -194,16 +154,18 @@ namespace Bliss.Features.Cameras
 
         // No head bob
 
-        private static AccessTools.FieldRef<EFT.Animations.ValProcessor, bool> _isHeadBob;
         private static bool BobWanted => _cfg.NoHeadBob && !GameState.Panic;
 
-        private static void HeadBobPostfix(EFT.Animations.ValProcessor __instance, ref float __result)
+        private sealed class HeadBobPatch : ModulePatch
         {
-            try
+            protected override MethodBase GetTargetMethod() =>
+                AccessTools.PropertyGetter(typeof(EFT.Animations.ValProcessor), nameof(EFT.Animations.ValProcessor.HeadBobbing));
+
+            [PatchPostfix]
+            private static void Postfix(EFT.Animations.ValProcessor __instance, ref float __result)
             {
-                if (BobWanted && GameState.InRaid && _isHeadBob != null && _isHeadBob(__instance)) __result = 0f;
+                if (BobWanted && GameState.InRaid && __instance._isHeadBobbing) __result = 0f;
             }
-            catch { }
         }
 
         private ProceduralWeaponAnimation _bobPwa;
@@ -241,16 +203,15 @@ namespace Bliss.Features.Cameras
 
         private const float FullbrightIntensity = 0.6f;
         private Light _light;
-        private TOD_Sky _ambientSky;
-        private float _dayAmbient, _nightAmbient;
 
         private void UpdateFullbright()
         {
             var cam = GameCamera.Current;
             bool want = _cfg.Fullbright && GameState.InRaid && GameState.CombatAllowed && cam != null;
+            WorldSky.AmbientBoost = want ? 1f + Mathf.Clamp(_cfg.FullbrightAmbient, 0f, 100f) / 100f * 4f : 1f;
             try
             {
-                if (!want) { LightOff(); AmbientOff(); return; }
+                if (!want) { LightOff(); return; }
                 if (_light == null)
                 {
                     var go = new GameObject("Bliss.Fullbright");
@@ -259,13 +220,10 @@ namespace Bliss.Features.Cameras
                     _light.type = LightType.Directional;
                     _light.shadows = LightShadows.None;
                     _light.color = new Color(1f, 0.97f, 0.92f);
-                    _light.renderMode = LightRenderMode.ForcePixel;
                 }
+                _light.renderMode = LightVision.Mode;
                 _light.intensity = Mathf.Clamp(_cfg.FullbrightLevel, 0f, 100f) / 100f * FullbrightIntensity;
                 _light.transform.rotation = GameCamera.FillLightRotation(cam);
-
-                if (_cfg.FullbrightAmbient > 0.5f) AmbientOn();
-                else AmbientOff();
             }
             catch (Exception ex) { Log.ErrorOnce("vision.fullbright", ex); LightOff(); }
         }
@@ -276,111 +234,146 @@ namespace Bliss.Features.Cameras
             _light = null;
         }
 
-        private void AmbientOn()
+        // Snowflakes
+
+        private const float FlakeShare = 0.55f;
+        private static float _flakes;
+
+        private sealed class FlakesPatch : ModulePatch
         {
-            var sky = Bliss.Features.World.AtmosphereFeature.Sky();
-            if (sky == null || sky.Day == null || sky.Night == null) return;
-            if (_ambientSky != sky)
+            protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(SnowFlakes), nameof(SnowFlakes.UpdateLightProperties));
+
+            [PatchPostfix]
+            private static void Postfix(SnowFlakes __instance)
             {
-                AmbientOff();
-                _ambientSky = sky;
-                _dayAmbient = sky.Day.AmbientMultiplier;
-                _nightAmbient = sky.Night.AmbientMultiplier;
+                try
+                {
+                    LightVision.Snow = __instance;
+                    var lights = __instance._lightsProperties;
+                    if (_flakes <= 0f || lights == null || lights.Length == 0) return;
+                    var first = lights[0];
+                    first.color = (Vector3)first.color + Vector3.one * _flakes;
+                    lights[0] = first;
+                }
+                catch (Exception ex) { Log.ErrorOnce("vision.flakes", ex); }
             }
-            float k = 1f + Mathf.Clamp(_cfg.FullbrightAmbient, 0f, 100f) / 100f * 4f;
-            sky.Day.AmbientMultiplier = _dayAmbient * k;
-            sky.Night.AmbientMultiplier = Mathf.Max(_nightAmbient, 0.2f) * k;
         }
 
-        private void AmbientOff()
-        {
-            if (_ambientSky == null) return;
-            try
-            {
-                if (_ambientSky.Day != null) _ambientSky.Day.AmbientMultiplier = _dayAmbient;
-                if (_ambientSky.Night != null) _ambientSky.Night.AmbientMultiplier = _nightAmbient;
-            }
-            catch { }
-            _ambientSky = null;
-        }
-
-        // Thermal night vision
+        // Thermal and night vision
 
         private Camera _cam;
-        private ThermalVision _tv;
-        private BSG.CameraEffects.NightVision _nv;
+        private EFT.CameraControl.ThermalVisionController _tv;
+        private NightVisionController _nv;
         private static bool _tOurs, _nOurs;
-        private bool _noisy, _stuck, _blurred, _glitch, _pixelated;
-        private EFT.InventoryLogic.ThermalVisionComponent.SelectablePalette _palette;
+        private ThermalStyle _tStyle;
+        private ThermalVisionState _tWas;
 
         private void Forget(Camera cam)
         {
             _cam = cam;
-            _tv = cam != null ? cam.GetComponent<ThermalVision>() : null;
-            _nv = cam != null ? cam.GetComponent<BSG.CameraEffects.NightVision>() : null;
-            _tOurs = _nOurs = false;
+            _tv = null;
+            _nv = null;
+            _tWas = null;
+            _tOurs = _nOurs = _nightDark = false;
         }
+
+        private static EmptyEffectController Controllers() => CameraManager.Instance?.EffectsController as EmptyEffectController;
 
         private void Thermal(bool want)
         {
-            var tv = _tv;
-            if (tv == null || _thermalSwitch == null) { _tOurs = false; return; }
+            if (!want && !_tOurs) return;
             try
             {
+                _tv ??= Controllers()?._thermalVisionController;
+                var tv = _tv;
+                if (tv?._thermalVision == null) { _tOurs = false; return; }
                 if (want)
                 {
                     if (!tv.On)
                     {
-                        if (!_tOurs)
-                        {
-                            _noisy = tv.IsNoisy; _stuck = tv.IsFpsStuck; _blurred = tv.IsMotionBlurred;
-                            _glitch = tv.IsGlitch; _pixelated = tv.IsPixelated;
-                            _palette = tv.ThermalVisionUtilities.CurrentRampPalette;
-                        }
-                        _thermalSwitch(tv, true);
-                        _maskHold?.Invoke(tv.TextureMask, tv, false);
+                        if (!_tOurs) _tWas = RenderStackInstance.FindRenderer(tv._cameraType)?.GetFeatureRenderer<ThermalVisionRenderer>()?._activeState;
+                        tv.Switch(true);
+                        tv._textureMaskEffect?.TryToEnable(tv, false);
                         _tOurs = true;
+                        _tStyle = ThermalStyle.Light;
                     }
-                    if (_tOurs)
+                    if (_tOurs && _tStyle != _cfg.Style)
                     {
-                        tv.IsNoisy = tv.IsFpsStuck = tv.IsMotionBlurred = tv.IsGlitch = tv.IsPixelated = false;
-                        tv.ThermalVisionUtilities.CurrentRampPalette = (EFT.InventoryLogic.ThermalVisionComponent.SelectablePalette)((int)_cfg.Style - 1);
+                        _tStyle = _cfg.Style;
+                        tv._thermalVision.ApplyState(tv._cameraType, Goggles(_tStyle));
                     }
                 }
-                else if (_tOurs)
+                else
                 {
                     _tOurs = false;
-                    if (tv.On) _thermalSwitch(tv, false);
-                    tv.IsNoisy = _noisy; tv.IsFpsStuck = _stuck; tv.IsMotionBlurred = _blurred;
-                    tv.IsGlitch = _glitch; tv.IsPixelated = _pixelated;
-                    tv.ThermalVisionUtilities.CurrentRampPalette = _palette;
+                    if (tv.On) tv.Switch(false);
+                    if (_tWas != null) tv._thermalVision.ApplyState(tv._cameraType, _tWas);
+                    _tWas = null;
                 }
             }
             catch (Exception ex) { Log.ErrorOnce("vision.thermal", ex); _tv = null; _tOurs = false; }
         }
 
+        private static ThermalVisionState Goggles(ThermalStyle style) => new ThermalVisionState(new ThermalVisionStateParameters
+        {
+            CurrentRampPalette = (SelectablePalette)((int)style - 1),
+            DepthFade = 0.03f,
+            ValuesCoefs = new RenderStackStructure.ThermalVisionStructure.ValuesCoefs(0.2f, 0.25f, -0.059f),
+        });
+
         private void Night(bool want)
         {
-            var nv = _nv;
-            if (nv == null || _nightSwitch == null) { _nOurs = false; return; }
+            if (!want && !_nOurs) return;
             try
             {
+                _nv ??= Controllers()?._nightVisionController;
+                var nv = _nv;
+                if (nv == null) { _nOurs = false; return; }
                 if (want)
                 {
                     if (!nv.On)
                     {
-                        _nightSwitch(nv, true);
-                        _maskHold?.Invoke(nv.TextureMask, nv, false);
+                        FillNight(nv);
+                        nv.Switch(true);
+                        nv._textureMaskEffect?.TryToEnable(nv, false);
                         _nOurs = true;
                     }
                 }
-                else if (_nOurs)
+                else
                 {
                     _nOurs = false;
-                    if (nv.On) _nightSwitch(nv, false);
+                    if (nv.On) nv.Switch(false);
                 }
             }
             catch (Exception ex) { Log.ErrorOnce("vision.night", ex); _nv = null; _nOurs = false; }
+        }
+
+        private static void FillNight(NightVisionController nv)
+        {
+            if (nv._nightVisionEffect == null || nv._nightVisionEffect.Intensity > 0f) return;
+            var templates = Singleton<ItemFactory>.Instance?.ItemTemplates;
+            if (templates == null || !templates.TryGetValue(new MongoID(BaseGoggles), out var item)) return;
+            var look = item.TryCast<INightVisionComponentTemplate>();
+            if (look != null) nv.ApplySettings(look);
+        }
+
+        private const string BaseGoggles = "5a2c3a9486f774688b05e574";
+
+        private bool _nightDark;
+
+        private void HideNightLight()
+        {
+            if (!_hideVisor && !_nightDark) return;
+            try
+            {
+                _nv ??= Controllers()?._nightVisionController;
+                var effect = _nv?._nightVisionEffect;
+                bool hide = effect != null && _hideVisor && !_nOurs && effect.IsEnabled;
+                if (hide) effect._setupCommandBuffer?.Clear();
+                else if (_nightDark) effect?.RebuildSetupCommandBuffer();
+                _nightDark = hide;
+            }
+            catch (Exception ex) { Log.ErrorOnce("vision.nightlight", ex); }
         }
 
         // Menu

@@ -6,7 +6,7 @@ using UnityEngine;
 
 namespace Bliss.Features.Hud
 {
-    [Phase(8)]
+    [Order(210)]
     public sealed class RadarFeature : Feature
     {
         public sealed class Config

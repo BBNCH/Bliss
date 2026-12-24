@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Bliss.Core;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -51,7 +52,7 @@ namespace Bliss.Features.Trajectories
             }
             g.Until = now + 2f;
             g.Parts.Clear();
-            weapon.GetComponentsInChildren(true, _scan);
+            Bridge.Find(weapon, true, _scan);
             foreach (var r in _scan)
             {
                 if (r == null || r.GetComponent<MuzzleJet>() != null) continue;

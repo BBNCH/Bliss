@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using Bliss.Core;
 using Bliss.Game;
 using Bliss.Menu;
@@ -7,11 +8,13 @@ using Bliss.Render;
 using EFT;
 using EFT.InventoryLogic;
 using HarmonyLib;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
+using SPTushonka.Reflection.Patching;
 using UnityEngine;
 
 namespace Bliss.Features.Trajectories
 {
-    [Phase(8)]
+    [Order(280)]
     public sealed class MagicGrenadeFeature : Feature
     {
         [Flags] public enum Kinds { Pmc = 1, Scav = 2, Boss = 4, Raider = 8, Cultist = 16, Players = 32 }
@@ -52,23 +55,42 @@ namespace Bliss.Features.Trajectories
 
         public override void Init()
         {
-            try
+            Hooks.Enable(new ThrowPatch());
+            Hooks.Enable(new FragmentPatch());
+            Hooks.Enable(new CreatedPatch());
+        }
+
+        private sealed class ThrowPatch : ModulePatch
+        {
+            protected override MethodBase GetTargetMethod() =>
+                AccessTools.DeclaredMethod(typeof(Player.BaseGrenadeHandsController), nameof(Player.BaseGrenadeHandsController.ThrowGrenade));
+
+            [PatchPrefix, HarmonyPriority(Priority.Low)]
+            private static void Prefix(Player.BaseGrenadeHandsController __instance, UnityEngine.Vector3 position, ref UnityEngine.Vector3 force)
             {
-                var hc = typeof(Player.BaseGrenadeHandsController);
-                var m = AccessTools.Method(hc, "ThrowGrenade",
-                    new[] { typeof(float), typeof(Vector3), typeof(Quaternion), typeof(Vector3), typeof(bool) });
-                if (m == null) Log.Error("Magic grenade: BaseGrenadeHandsController.ThrowGrenade not found");
-                else Plugin.Harmony.Patch(m, prefix: new HarmonyMethod(typeof(MagicGrenadeFeature), nameof(ThrowPrefix)) { priority = Priority.Low });
-
-                var shot = AccessTools.Method(typeof(EFT.Ballistics.BallisticsCalculator), "CreateShot");
-                if (shot == null) Log.Error("Magic grenade: BallisticsCalculator.CreateShot not found");
-                else Plugin.Harmony.Patch(shot, prefix: new HarmonyMethod(typeof(MagicGrenadeFeature), nameof(FragmentPrefix)));
-
-                var create = AccessTools.Method(hc, "CreateAndRegisterGrenade");
-                if (create == null) Log.Error("Magic grenade: BaseGrenadeHandsController.CreateAndRegisterGrenade not found");
-                else Plugin.Harmony.Patch(create, postfix: new HarmonyMethod(typeof(MagicGrenadeFeature), nameof(CreatedPostfix)));
+                if (Throw(__instance, position, out Vector3 own)) force = own;
             }
-            catch (Exception ex) { Log.ErrorOnce("magicgrenade.patch", ex); }
+        }
+
+        private sealed class FragmentPatch : ModulePatch
+        {
+            protected override MethodBase GetTargetMethod() =>
+                AccessTools.Method(typeof(EFT.Ballistics.BallisticsCalculator), nameof(EFT.Ballistics.BallisticsCalculator.CreateShot));
+
+            [PatchPrefix]
+            private static void Prefix(UnityEngine.Vector3 origin, ref UnityEngine.Vector3 direction, Item weapon)
+            {
+                if (Fragment(origin, weapon, out Vector3 own)) direction = own;
+            }
+        }
+
+        private sealed class CreatedPatch : ModulePatch
+        {
+            protected override MethodBase GetTargetMethod() =>
+                AccessTools.Method(typeof(Player.BaseGrenadeHandsController), nameof(Player.BaseGrenadeHandsController.CreateAndRegisterGrenade));
+
+            [PatchPostfix]
+            private static void Postfix(Player.BaseGrenadeHandsController __instance, EFT.Grenade __result) => Created(__instance, __result);
         }
 
         // Target
@@ -271,7 +293,7 @@ namespace Bliss.Features.Trajectories
             return false;
         }
 
-        private static readonly RaycastHit[] _hits = new RaycastHit[16];
+        private static readonly Il2CppStructArray<RaycastHit> _hits = new Il2CppStructArray<RaycastHit>(16);
 
         private static bool Clear(Vector3 from, Vector3 h, float angleDeg, float speed, float x, float drag, Transform ignore, Transform target)
         {
@@ -318,32 +340,30 @@ namespace Bliss.Features.Trajectories
             return false;
         }
 
-        // The throw
+        // Throw
 
         private static Player _pendingTarget;
         private static float _pendingTime = -10f, _pendingFlight;
 
-        private static void ThrowPrefix(Player.BaseGrenadeHandsController __instance, Vector3 position, ref Vector3 force)
+        private static bool Throw(Player.BaseGrenadeHandsController hc, Vector3 position, out Vector3 force)
         {
+            force = default;
             try
             {
                 var me = GameState.Local;
-                if (!_cfg.Enabled || !Allowed || me == null || !ReferenceEquals(me.HandsController, __instance)) return;
+                if (!_cfg.Enabled || !Allowed || me == null || !ReferenceEquals(me.HandsController, hc)) return false;
                 var target = Target;
-                var item = __instance.Item;
-                if (item == null) return;
-                if (target == null) { Log.Detail($"Magic grenade: no target (no enemy within {_cfg.Fov:F0}° of your crosshair)"); return; }
-                var body = GrenadeFeature.HeldBody(__instance, item);
-                if (!ArcFor(position, target, body.Drag, me.Transform.Original, -999f, out var arc)) return;
+                var item = hc.Item;
+                if (item == null || target == null) return false;
+                var body = GrenadeFeature.HeldBody(hc, item);
+                if (!ArcFor(position, target, body.Drag, me.Transform.Original, -999f, out var arc)) return false;
                 force = arc.Velocity * body.Mass;
                 _pendingTarget = target;
                 _pendingTime = Time.time;
                 _pendingFlight = arc.Time;
-                Log.Detail($"Magic grenade: {target.Profile?.Nickname} at {Vector3.Distance(position, arc.Aim):F1} m, " +
-                         $"angle {arc.Angle:F0}°, speed {arc.Velocity.magnitude:F1} m/s, flight {arc.Time:F2} s, " +
-                         (arc.Clear ? "clear" : "no clear arc (lobbed)"));
+                return true;
             }
-            catch (Exception ex) { Log.ErrorOnce("magicgrenade.throw", ex); }
+            catch (Exception ex) { Log.ErrorOnce("magicgrenade.throw", ex); return false; }
         }
 
         // Tracking in flight
@@ -364,20 +384,20 @@ namespace Bliss.Features.Trajectories
 
         private static readonly List<Guided> _guided = new List<Guided>();
 
-        private static void CreatedPostfix(Player.BaseGrenadeHandsController __instance, EFT.Grenade __result)
+        private static void Created(Player.BaseGrenadeHandsController hc, EFT.Grenade grenade)
         {
             try
             {
-                if (__result == null || _pendingTarget == null || Time.time - _pendingTime > 1f) return;
-                if (!ReferenceEquals(GameState.Local?.HandsController, __instance)) return;
+                if (grenade == null || _pendingTarget == null || Time.time - _pendingTime > 1f) return;
+                if (!ReferenceEquals(GameState.Local?.HandsController, hc)) return;
                 ThrowWeap item = null;
-                try { item = __result.WeaponSource; } catch { }
-                if (item == null) item = __instance.Item;
+                try { item = grenade.WeaponSource; } catch { }
+                if (item == null) item = hc.Item;
                 float fuse = 3.5f;
                 try { if (item != null) fuse = Mathf.Max(0.1f, item.GetExplDelay); } catch { }
                 _guided.Add(new Guided
                 {
-                    Grenade = __result, Item = item, Target = _pendingTarget, Spawn = Time.time, Fuse = fuse,
+                    Grenade = grenade, Item = item, Target = _pendingTarget, Spawn = Time.time, Fuse = fuse,
                     Arrive = Time.time + Mathf.Max(0.2f, _pendingFlight),
                 });
                 _pendingTarget = null;
@@ -400,7 +420,8 @@ namespace Bliss.Features.Trajectories
                 var rb = GrenadeFeature.BodyOf(gd.Grenade);
                 if (rb == null || rb.isKinematic) continue;
 
-                Vector3 pos = rb.position, vel = rb.velocity;
+                Vector3 pos = rb.position, vel = rb.linearVelocity;
+                float drag = rb.linearDamping;
                 float rem = gd.Arrive - now;
                 Vector3 aim = AimPoint(gd.Target, Mathf.Max(0f, rem));
                 Vector3 off = aim - pos;
@@ -414,28 +435,27 @@ namespace Bliss.Features.Trajectories
                 {
                     if (flat < 2.5f) continue;
                     gd.Landed = false;
-                    Replan(gd, pos, rb.drag, me);
+                    Replan(gd, pos, drag, me);
                 }
                 else if (rem <= 0.12f)
                 {
                     if (there) { gd.Landed = true; continue; }
-                    Replan(gd, pos, rb.drag, me);
+                    Replan(gd, pos, drag, me);
                 }
                 else if (bounced)
                 {
                     if (there) { gd.Landed = true; continue; }
-                    Replan(gd, pos, rb.drag, me);
+                    Replan(gd, pos, drag, me);
                 }
 
                 rem = Mathf.Max(0.15f, gd.Arrive - now);
                 aim = AimPoint(gd.Target, rem);
                 Vector3 want = (aim - pos) / rem - 0.5f * g * rem;
-                want *= 1f + 0.5f * rb.drag * rem;
+                want *= 1f + 0.5f * drag * rem;
                 if (want.sqrMagnitude > MaxSpeed * MaxSpeed) want = want.normalized * MaxSpeed;
 
                 float k = 1f - Mathf.Exp(-Mathf.Lerp(2f, 30f, Mathf.Clamp01(_cfg.TrackStrength / 100f)) * Time.deltaTime);
-                rb.velocity = Vector3.Lerp(vel, want, k);
-                gd.LastSet = rb.velocity;
+                rb.linearVelocity = gd.LastSet = Vector3.Lerp(vel, want, k);
                 gd.LastTime = now;
                 gd.HaveLast = true;
             }
@@ -460,15 +480,15 @@ namespace Bliss.Features.Trajectories
             { Bone.Head, Bone.Neck, Bone.Spine3, Bone.Spine2, Bone.Spine1, Bone.Pelvis, Bone.LThigh1, Bone.RThigh1 };
         private static int _fragment;
 
-        private static void FragmentPrefix(Vector3 origin, ref Vector3 direction, string player, Item weapon)
+        private static bool Fragment(Vector3 origin, Item weapon, out Vector3 direction)
         {
+            direction = default;
             try
             {
-                if (!_cfg.Enabled || !_cfg.Fragments || !Allowed || _guided.Count == 0) return;
-                if (!(weapon is ThrowWeap tw)) return;
+                if (!_cfg.Enabled || !_cfg.Fragments || !Allowed || _guided.Count == 0) return false;
                 Guided gd = null;
-                foreach (var x in _guided) if (ReferenceEquals(x.Item, tw)) { gd = x; break; }
-                if (gd == null || !GameState.Alive(gd.Target)) return;
+                foreach (var x in _guided) if (Bridge.Same(x.Item, weapon)) { gd = x; break; }
+                if (gd == null || !GameState.Alive(gd.Target)) return false;
 
                 PlayerState st = null;
                 foreach (var s in GameState.Players) if (ReferenceEquals(s.Player, gd.Target)) { st = s; break; }
@@ -476,9 +496,11 @@ namespace Bliss.Features.Trajectories
                     ? st.BonePos(FragmentBones[_fragment++ % FragmentBones.Length])
                     : gd.Target.Transform.position + Vector3.up * 1.2f;
                 Vector3 d = to - origin;
-                if (d.sqrMagnitude > 1e-4f) direction = d.normalized;
+                if (d.sqrMagnitude <= 1e-4f) return false;
+                direction = d.normalized;
+                return true;
             }
-            catch (Exception ex) { Log.ErrorOnce("magicgrenade.fragments", ex); }
+            catch (Exception ex) { Log.ErrorOnce("magicgrenade.fragments", ex); return false; }
         }
 
         // Drawing

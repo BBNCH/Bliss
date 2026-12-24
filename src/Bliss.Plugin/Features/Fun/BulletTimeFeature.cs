@@ -6,7 +6,7 @@ using UnityEngine;
 
 namespace Bliss.Features.Fun
 {
-    [Phase(9)]
+    [Order(390)]
     public sealed class BulletTimeFeature : Feature
     {
         public sealed class Config

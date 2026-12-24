@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Bliss.Core;
 using EFT;
 using EFT.InventoryLogic;
+using SPTushonka.Reflection.Il2Cpp;
 using UnityEngine;
 
 namespace Bliss.Features.Loot
@@ -37,8 +38,7 @@ namespace Bliss.Features.Loot
                         Log.Warn("Loot: no flea prices from the server (" + result.Error + "); using base prices");
                         return;
                     }
-                    _flea = result.Value;
-                    Log.Detail($"Loot: {_flea.Count} flea prices");
+                    _flea = result.Value.ToManagedDictionary();
                 });
             }
             catch (Exception ex) { _pending = false; Log.ErrorOnce("loot.prices", ex); }

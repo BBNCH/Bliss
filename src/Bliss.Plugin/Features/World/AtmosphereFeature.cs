@@ -1,16 +1,20 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using Bliss.Core;
 using Bliss.Game;
 using Bliss.Menu;
 using Bliss.Render;
 using EFT.Weather;
+using HarmonyLib;
+using RenderStackStructure.PbrSkyStructure;
+using SPTushonka.Reflection.Patching;
 using UnityEngine;
 using UnityEngine.Rendering;
 
 namespace Bliss.Features.World
 {
-    [Phase(10)]
+    [Order(440)]
     public sealed class AtmosphereFeature : Feature
     {
         public sealed class Tint
@@ -37,6 +41,7 @@ namespace Bliss.Features.World
             public float Fog = 0.001f;
             public float Wind = 0.5f;
 
+            // For old profiles
             public bool Winter;
             public int Season;
 
@@ -57,7 +62,7 @@ namespace Bliss.Features.World
             public float FlashStrength = 100f;
             public float Thunder = 80f;
 
-            public Dictionary<string, Newtonsoft.Json.Linq.JObject> Looks = new Dictionary<string, Newtonsoft.Json.Linq.JObject>();
+            public Dictionary<string, JObject> Looks = new Dictionary<string, JObject>();
 
             public float SkyGlow = 50f;
             public bool OwnFog;
@@ -97,7 +102,7 @@ namespace Bliss.Features.World
         {
             if (_cfg.TimeLock) into.Add("time " + Clock(_cfg.Hour));
             if (_cfg.Weather && AnyOverride) into.Add("weather");
-            if (WantedSeason() != null) into.Add("season");
+
             if (_cfg.Storm) into.Add("lightning storm");
             if (AnySkyTint || SkySlidersMoved) into.Add("sky colors");
             if (_cfg.FogTint.On || _cfg.OwnFog || Mathf.Abs(_cfg.FogDensity - 100f) > 0.5f) into.Add("fog color");
@@ -110,24 +115,11 @@ namespace Bliss.Features.World
         private static bool Moved(float v) => Mathf.Abs(v - 100f) > 0.5f;
         private static bool SkySlidersMoved =>
             Moved(_cfg.SkyBrightness) || Moved(_cfg.SkyContrast) || Moved(_cfg.Stars) ||
-            Moved(_cfg.MoonSize) || Moved(_cfg.MoonBrightness) || Moved(_cfg.MoonHalo) || Moved(_cfg.SunRays);
+            Moved(_cfg.MoonSize) || Moved(_cfg.MoonBrightness) || Moved(_cfg.MoonHalo);
 
         // Setup
 
-        private static HarmonyLib.AccessTools.FieldRef<WeatherController, IWeatherCurve> _curve;
-
-        public override void Init()
-        {
-            try { _curve = HarmonyLib.AccessTools.FieldRefAccess<WeatherController, IWeatherCurve>("backendWeatherCurve"); }
-            catch (Exception ex) { Log.Warn("Atmosphere: weather curve field not found (" + ex.Message + ")"); }
-            try
-            {
-                var m = HarmonyLib.AccessTools.Method(typeof(WeatherController), "ControlScattering");
-                if (m == null) Log.Warn("Atmosphere: WeatherController.ControlScattering not found; fog color set once a frame instead");
-                else Plugin.Harmony.Patch(m, postfix: new HarmonyLib.HarmonyMethod(typeof(AtmosphereFeature), nameof(ScatterPostfix)) { priority = HarmonyLib.Priority.Last });
-            }
-            catch (Exception ex) { Log.Warn("Atmosphere: fog hook failed (" + ex.Message + "); fog color set once a frame instead"); }
-        }
+        public override void Init() => Hooks.Enable(new FogPatch());
 
         public override void OnSettingsLoaded()
         {
@@ -163,7 +155,6 @@ namespace Bliss.Features.World
             if (Hotkey.Down(_cfg.StrikeKey) && !Allowed) MenuSystem.Toast("Lightning: only in raid");
             UpdateTime();
             UpdateWeather();
-            UpdateSeason();
             try
             {
                 Lightning.Update(GameCamera.Current, Allowed, _cfg.Storm, Mathf.Max(2f, _cfg.StormEvery), Hotkey.Down(_cfg.StrikeKey),
@@ -175,7 +166,6 @@ namespace Bliss.Features.World
         public override void LateUpdate()
         {
             UpdateSky();
-            UpdateFog();
             UpdateScreenPass();
         }
 
@@ -187,25 +177,17 @@ namespace Bliss.Features.World
 
         private void ResetRaid()
         {
-            _timeOn = false; _timeSky = null; _todTime = null;
-            _weatherOn = false;
-            _seasonSet = null;
-            _tintSky = null; _tintDay = null; _tintNight = null; _orig.Clear(); _tintSig = 0; _atmoSky = null;
-            _raysCam = null; _rays = null; _raysSet = float.NaN;
-            _fogCam = null; _mboit = null; _tod = null; _fogOn = false; _fogLogged = false;
-        }
-
-        internal static TOD_Sky Sky()
-        {
-            try { return MonoBehaviourSingleton<TOD_Sky>.Instantiated ? MonoBehaviourSingleton<TOD_Sky>.Instance : null; }
-            catch { return null; }
+            _timeOn = false; _clock = null;
+            _weatherOn = false; _raidCurve = null;
+            SkyBack();
+            DropGround();
         }
 
         // Time of day
 
         private bool _timeOn, _lockWas;
-        private TOD_Sky _timeSky;
-        private TOD_Time _todTime;
+        private int _month, _day;
+        private ITOD_Time _clock;
 
         private void UpdateTime()
         {
@@ -214,25 +196,32 @@ namespace Bliss.Features.World
             {
                 if (want)
                 {
-                    var sky = Sky();
-                    var time = sky?.Components?.Time;
-                    if (sky == null || time == null || sky.Cycle == null) return;
-                    if (!_timeOn || _todTime != time)
+                    var sky = TODSkyProvider.IsAvailable ? TODSkyProvider.Instance : null;
+                    var clock = sky?.CurrentTime;
+                    var cycle = sky?.Cycle;
+                    if (clock == null || cycle == null) return;
+                    if (!_timeOn || !Bridge.Same(clock, _clock))
                     {
                         _timeOn = true;
-                        _timeSky = sky;
-                        _todTime = time;
-                        _lockWas = time.LockCurrentTime;
+                        _clock = clock;
+                        _lockWas = clock.LockCurrentTime;
+                        _month = _day = 0;
                     }
-                    time.LockCurrentTime = true;
+                    clock.LockCurrentTime = true;
+                    if (!_lockWas && (cycle.Month != _month || cycle.Day != _day) && clock.GameDateTime != null)
+                    {
+                        clock.AddSeconds(0f);
+                        _month = cycle.Month;
+                        _day = cycle.Day;
+                    }
                     if (_cfg.TimeSpeed > 0.01f) _cfg.Hour = Mathf.Repeat(_cfg.Hour + _cfg.TimeSpeed * Time.deltaTime / 60f, 24f);
-                    sky.Cycle.Hour = Mathf.Repeat(_cfg.Hour, 24f);
+                    cycle.Hour = Mathf.Repeat(_cfg.Hour, 24f);
                 }
                 else if (_timeOn)
                 {
                     _timeOn = false;
-                    if (_todTime != null) _todTime.LockCurrentTime = _lockWas;
-                    _timeSky = null; _todTime = null;
+                    if (_clock != null) _clock.LockCurrentTime = _lockWas;
+                    _clock = null;
                 }
             }
             catch (Exception ex) { Log.ErrorOnce("atmosphere.time", ex); }
@@ -247,6 +236,8 @@ namespace Bliss.Features.World
         // Weather
 
         private bool _weatherOn;
+        private WeatherDebug _own;
+        private IWeatherCurve _ownCurve, _raidCurve;
 
         private static readonly (string Name, float Clouds, float Rain, float Lightning, float Fog, float Wind)[] Presets =
         {
@@ -279,233 +270,162 @@ namespace Bliss.Features.World
             bool want = _cfg.Weather && AnyOverride && Allowed;
             try
             {
-                var wc = WeatherController.Instance;
-                var dbg = wc != null ? wc.WeatherDebug : null;
-                if (dbg == null) { _weatherOn = false; return; }
+                var wc = WorldSky.Weather;
+                if (wc == null) { _weatherOn = false; return; }
                 if (want)
                 {
-                    var live = _curve != null ? _curve(wc) : null;
-                    if (live != null && !ReferenceEquals(live, dbg)) dbg.CopyParams(live);
-                    if (_cfg.OvClouds) dbg.CloudDensity = Mathf.Clamp(_cfg.Clouds, -1f, 1.5f);
-                    if (_cfg.OvRain) dbg.Rain = Mathf.Clamp01(_cfg.Rain);
-                    if (_cfg.OvLightning) dbg.LightningThunderProbability = Mathf.Clamp01(_cfg.Lightning);
-                    if (_cfg.OvFog) dbg.Fog = Mathf.Clamp(_cfg.Fog, 0f, 0.1f);
-                    if (_cfg.OvWind) dbg.WindMagnitude = Mathf.Clamp(_cfg.Wind, 0f, 5f);
-                    dbg.isEnabled = true;
+                    if (_own == null) { _own = new WeatherDebug(); _ownCurve = new IWeatherCurve.Il2CppProxy(_own.Pointer); }
+                    var now = wc._backendWeatherCurve;
+                    bool ours = Bridge.Same(now, _own);
+                    if (!ours) _raidCurve = now;
+                    if (_raidCurve == null) return;
+                    _own.CopyParams(_raidCurve);
+                    if (_cfg.OvClouds) _own.CloudDensity = Mathf.Clamp(_cfg.Clouds, -1f, 1.5f);
+                    if (_cfg.OvRain) _own.Rain = Mathf.Clamp01(_cfg.Rain);
+                    if (_cfg.OvLightning) _own.LightningThunderProbability = Mathf.Clamp01(_cfg.Lightning);
+                    if (_cfg.OvFog) _own.Fog = Mathf.Clamp(_cfg.Fog, 0f, 0.1f);
+                    if (_cfg.OvWind) _own.WindMagnitude = Mathf.Clamp(_cfg.Wind, 0f, 5f);
+                    if (!ours) wc._backendWeatherCurve = _ownCurve;
                     _weatherOn = true;
                 }
                 else if (_weatherOn)
                 {
                     _weatherOn = false;
-                    dbg.isEnabled = false;
+                    if (_raidCurve != null && Bridge.Same(wc._backendWeatherCurve, _own)) wc._backendWeatherCurve = _raidCurve;
+                    _raidCurve = null;
                 }
             }
             catch (Exception ex) { Log.ErrorOnce("atmosphere.weather", ex); }
         }
 
-        // Season
-
-        private static readonly string[] SeasonNames = { "Raid's own", "Summer", "Spring", "Early spring", "Autumn", "Late autumn", "Winter" };
-        private static readonly ESeason[] SeasonValues = { ESeason.Summer, ESeason.Summer, ESeason.Spring, ESeason.SpringEarly, ESeason.Autumn, ESeason.AutumnLate, ESeason.Winter };
-
-        private ESeason? _seasonSet;
-        private bool _winterBusy;
-
-        private static ESeason? WantedSeason()
-        {
-            if (_cfg.Season > 0 && _cfg.Season < SeasonValues.Length) return SeasonValues[_cfg.Season];
-            return _cfg.Winter ? ESeason.Winter : (ESeason?)null;
-        }
-
-        private void UpdateSeason()
-        {
-            if (_winterBusy || !GameState.InRaid) return;
-            ESeason? want = Allowed ? WantedSeason() : null;
-            if (want == RaidSeason() && _seasonSet == null) return;
-            if (want == null || want == RaidSeason())
-            {
-                if (_seasonSet == null) return;
-                _seasonSet = null;
-                SwitchSeason(RaidSeason());
-                return;
-            }
-            if (want == _seasonSet) return;
-            _seasonSet = want;
-            SwitchSeason(want.Value);
-        }
-
-        private async void SwitchSeason(ESeason season)
-        {
-            _winterBusy = true;
-            var world = GameState.World;
-            try
-            {
-                var rc = WeatherController.Instance != null ? WeatherController.Instance.RainController : null;
-                if (rc != null) { RainSeasons.Restart(rc); SetupSeason(rc, season); }
-                var fixer = MonoBehaviourSingleton<SeasonsMaterialsFixer>.Instantiated ? MonoBehaviourSingleton<SeasonsMaterialsFixer>.Instance : null;
-                if (fixer != null)
-                {
-                    await LoadMaterials(fixer, season);
-                    if (!ReferenceEquals(GameState.World, world) || fixer == null) return;
-                    fixer.FixMaterials();
-                    fixer.Unload();
-                }
-                if (MonoBehaviourSingleton<EFT.Impostors.ImpostorsRenderer>.Instantiated)
-                    MonoBehaviourSingleton<EFT.Impostors.ImpostorsRenderer>.Instance.Refresh();
-                Log.Detail($"Atmosphere: season looks set to {season} (raid's own: {RaidSeason()}, materials {(fixer != null ? "swapped" : "not found")})");
-            }
-            catch (Exception ex) { Log.ErrorOnce("atmosphere.winter", ex); MenuSystem.Toast("Season look failed (see log)", error: true); }
-            finally { _winterBusy = false; }
-        }
-
-        private static System.Threading.Tasks.Task LoadMaterials(SeasonsMaterialsFixer fixer, ESeason season)
-        {
-            switch (season)
-            {
-                case ESeason.Winter: return fixer.LoadWinter();
-                case ESeason.Autumn: return fixer.LoadAutumn();
-                case ESeason.AutumnLate: return fixer.LoadAutumnLate();
-                case ESeason.Spring: return fixer.LoadSpring();
-                case ESeason.SpringEarly: return fixer.LoadSpringEarly();
-                default: return fixer.LoadSummer();
-            }
-        }
-
-        private static ESeason RaidSeason()
-        {
-            try { return Seasons.Controller?.Season ?? ESeason.Summer; }
-            catch { return ESeason.Summer; }
-        }
-
-        private static void SetupSeason(RainController rc, ESeason season)
-        {
-            switch (season)
-            {
-                case ESeason.Autumn: rc.SetupAutumn(); break;
-                case ESeason.AutumnLate: rc.SetupAutumnLate(); break;
-                case ESeason.Spring: rc.SetupSpring(); break;
-                case ESeason.SpringEarly: rc.SetupSpringEarly(RainSeasons.SpringSnow()); break;
-                case ESeason.Winter: rc.SetupWinter(); break;
-                default: rc.SetupSummer(); break;
-            }
-        }
-
         // Sky colors and sliders
 
-        private TOD_Sky _tintSky;
-        private TOD_DayParameters _tintDay;
-        private TOD_NightParameters _tintNight;
-        private int _tintSig;
-        private readonly Dictionary<string, Gradient> _orig = new Dictionary<string, Gradient>();
-
-        private TOD_Sky _atmoSky;
-        private float _brightWas, _contrastWas, _starsWas, _brightSet = float.NaN, _contrastSet = float.NaN, _starsSet = float.NaN;
-        private float _moonSizeWas, _moonBrightWas, _haloWas, _moonSizeSet = float.NaN, _moonBrightSet = float.NaN, _haloSet = float.NaN;
-        private Camera _raysCam;
-        private TOD_Rays _rays;
-        private float _raysWas, _raysSet = float.NaN;
+        private PbrSky _painted;
+        private int _paintSig;
+        private readonly List<Action> _undo = new List<Action>();
 
         private void UpdateSky()
         {
-            bool allowed = Allowed;
+            WorldSky.AmbientTint = Allowed && _cfg.Ambient.On ? Fill : null;
             try
             {
-                var sky = Sky();
-                if (sky == null || sky.Day == null || sky.Night == null) return;
+                var sky = WorldSky.Sky;
+                if (!Bridge.Same(sky, _painted)) { SkyBack(); _painted = sky; }
+                if (sky == null) return;
 
-                bool tint = allowed && AnySkyTint;
-                float nightMul = Mathf.Max(0.05f, 0.25f * sky.Night.ColorMultiplier);
-                int sig = tint ? Signature() * 31 + Mathf.RoundToInt(nightMul * 1000f) : 0;
-                if (sky != _tintSky || sky.Day != _tintDay || sky.Night != _tintNight)
+                int sig = Allowed && (AnySkyTint || SkySlidersMoved) ? Signature() : 0;
+                if (sig != _paintSig)
                 {
-                    _orig.Clear(); _tintSky = sky; _tintDay = sky.Day; _tintNight = sky.Night; _tintSig = 0;
+                    _paintSig = sig;
+                    Unpaint();
+                    if (sig != 0) Paint(sky.Profile);
                 }
-                if (sig != _tintSig)
-                {
-                    _tintSig = sig;
-                    Grad(ref sky.Day.SkyColor, "d.sky", tint ? _cfg.Sky : null);
-                    Grad(ref sky.Night.SkyColor, "n.sky", tint ? _cfg.Sky : null, Mathf.Min(0.9f, NightLift / nightMul));
-                    if (sky.Moon != null)
-                    {
-                        Grad(ref sky.Moon.HaloColor, "n.halo", tint ? _cfg.Sky : null);
-                        Grad(ref sky.Moon.MeshColor, "m.mesh", tint ? _cfg.MoonTint : null);
-                    }
-                    Grad(ref sky.Day.CloudColor, "d.cloud", tint ? _cfg.CloudTint : null);
-                    Grad(ref sky.Night.CloudColor, "n.cloud", tint ? _cfg.CloudTint : null, NightLift);
-                    Grad(ref sky.Day.LightColor, "d.light", tint ? _cfg.Light : null);
-                    Grad(ref sky.Night.LightColor, "n.light", tint ? _cfg.Light : null);
-                    Grad(ref sky.Day.RayColor, "d.ray", tint ? _cfg.Light : null);
-                    Grad(ref sky.Night.RayColor, "n.ray", tint ? _cfg.Light : null);
-                    Grad(ref sky.Day.AmbientColor, "d.amb", tint ? _cfg.Ambient : null);
-                    Grad(ref sky.Night.AmbientColor, "n.amb", tint ? _cfg.Ambient : null, NightLift * 0.5f);
-                }
-
-                bool sliders = allowed && SkySlidersMoved;
-                var atmo = sky.Atmosphere;
-                if (atmo == null || sky.Stars == null) return;
-                if (sky != _atmoSky) { _atmoSky = sky; _brightSet = _contrastSet = _starsSet = _moonSizeSet = _moonBrightSet = _haloSet = float.NaN; }
-                Scale(ref atmo.Brightness, ref _brightWas, ref _brightSet, sliders ? _cfg.SkyBrightness : 100f);
-                Scale(ref atmo.Contrast, ref _contrastWas, ref _contrastSet, sliders ? _cfg.SkyContrast : 100f);
-                Scale(ref sky.Stars.Brightness, ref _starsWas, ref _starsSet, sliders ? _cfg.Stars : 100f);
-                var moon = sky.Moon;
-                if (moon != null)
-                {
-                    Scale(ref moon.MeshSize, ref _moonSizeWas, ref _moonSizeSet, sliders ? _cfg.MoonSize : 100f);
-                    Scale(ref moon.MeshBrightness, ref _moonBrightWas, ref _moonBrightSet, sliders ? _cfg.MoonBrightness : 100f);
-                    Scale(ref moon.HaloSize, ref _haloWas, ref _haloSet, sliders ? _cfg.MoonHalo : 100f);
-                }
-
-                var cam = GameCamera.Current;
-                if (cam != _raysCam)
-                {
-                    if (_rays != null && !float.IsNaN(_raysSet)) { try { if (Mathf.Approximately(_rays.Intensity, _raysSet)) _rays.Intensity = _raysWas; } catch { } }
-                    _raysCam = cam; _rays = cam != null ? cam.GetComponent<TOD_Rays>() : null; _raysSet = float.NaN;
-                }
-                if (_rays != null) Scale(ref _rays.Intensity, ref _raysWas, ref _raysSet, sliders ? _cfg.SunRays : 100f);
             }
             catch (Exception ex) { Log.ErrorOnce("atmosphere.sky", ex); }
         }
 
-        private static void Scale(ref float field, ref float was, ref float set, float pct)
+        private void SkyBack()
         {
-            bool ours = !float.IsNaN(set) && Mathf.Approximately(field, set);
-            if (!ours) was = field;
-            if (Mathf.Abs(pct - 100f) < 0.5f)
-            {
-                if (ours) field = was;
-                set = float.NaN;
-                return;
-            }
-            field = set = was * Mathf.Clamp(pct, 0f, 300f) / 100f;
+            _paintSig = 0;
+            Unpaint();
+            _painted = null;
         }
 
-        private const float NightLift = 0.22f;
-
-        private void Grad(ref Gradient g, string slot, Tint t, float lift = 0f)
+        private void Unpaint()
         {
-            bool on = t != null && t.On;
-            if (!_orig.TryGetValue(slot, out var orig))
-            {
-                if (!on || g == null) return;
-                _orig[slot] = orig = g;
-            }
-            g = on ? Tinted(orig, t.Color, Mathf.Clamp01(t.Strength / 100f), lift) : orig;
+            foreach (var back in _undo)
+                try { back(); } catch (Exception ex) { Log.ErrorOnce("atmosphere.sky.back", ex); }
+            _undo.Clear();
         }
 
-        private static Gradient Tinted(Gradient src, Color to, float k, float lift)
+        private void Paint(PbrSkyProfile p)
         {
-            var keys = src.colorKeys;
-            Color.RGBToHSV(to, out float hue, out float sat, out float tv);
-            float kk = 1f - (1f - k) * (1f - k);
+            if (p == null) return;
+            var day = p._dayParameters;
+            var night = p._nightParameters;
+            var moon = p._moon;
+            var stars = p._stars;
+            Grad(_cfg.Sky, day._skyColor, g => day._skyColor = g);
+            Grad(_cfg.Sky, night._skyColor, g => night._skyColor = g, SkyLift);
+            Grad(_cfg.Sky, moon._haloColor, g => moon._haloColor = g);
+            Grad(_cfg.Light, day._lightColor, g => day._lightColor = g);
+            Grad(_cfg.Light, night._lightColor, g => night._lightColor = g);
+
+            var clouds = WorldSky.Clouds;
+            if (clouds != null) Grad(_cfg.CloudTint, clouds._ambientColor, g => clouds._ambientColor = g);
+            var layer = WorldSky.Weather?._cloudLayer?.LayerA;
+            if (layer != null && _cfg.CloudTint.On)
+            {
+                Color own = layer.Tint;
+                _undo.Add(() => layer.Tint = own);
+                layer.Tint = Toned(own, _cfg.CloudTint, 0f);
+            }
+
+            Scale(_cfg.Stars, stars._brightness, v => stars._brightness = v);
+            Scale(_cfg.MoonSize, moon._meshSize, v => moon._meshSize = v);
+            Scale(_cfg.MoonBrightness, moon._meshBrightness, v => moon._meshBrightness = v);
+            Scale(_cfg.MoonHalo, moon._haloSize, v => moon._haloSize = v);
+
+            if (!_cfg.Light.On && !Moved(_cfg.SkyBrightness) && !Moved(_cfg.SkyContrast)) return;
+            var was = p._harmonicsParameters;
+            var set = p._harmonicsParameters;
+            _undo.Add(() => p._harmonicsParameters = was);
+            if (_cfg.Light.On) set.LightColor = Tinted(was.LightColor, _cfg.Light, 0f);
+            set.BrightnessMinMax = was.BrightnessMinMax * Part(_cfg.SkyBrightness);
+            if (Moved(_cfg.SkyContrast)) set.Contrast = Scaled(was.Contrast, Part(_cfg.SkyContrast));
+            p._harmonicsParameters = set;
+        }
+
+        private static AnimationCurve Scaled(AnimationCurve src, float by)
+        {
+            Keyframe[] keys = src.keys;
             for (int i = 0; i < keys.Length; i++)
             {
-                Color c = keys[i].color;
-                Color.RGBToHSV(c, out _, out float s0, out float v0);
-                float v = Mathf.Max(v0, lift * tv * kk);
-                Color target = Color.HSVToRGB(hue, Mathf.Max(sat * 0.9f, s0), v);
-                target.a = c.a;
-                keys[i].color = Color.Lerp(c, target, kk);
+                keys[i].m_Value *= by;
+                keys[i].m_InTangent *= by;
+                keys[i].m_OutTangent *= by;
             }
+            return new AnimationCurve(keys) { preWrapMode = src.preWrapMode, postWrapMode = src.postWrapMode };
+        }
+
+        private static float Part(float pct) => Moved(pct) ? Mathf.Clamp(pct, 0f, 300f) / 100f : 1f;
+
+        private void Scale(float pct, float own, Action<float> set)
+        {
+            if (!Moved(pct)) return;
+            _undo.Add(() => set(own));
+            set(own * Part(pct));
+        }
+
+        private void Grad(Tint t, Gradient own, Action<Gradient> set, float lift = 0f)
+        {
+            if (!t.On || own == null) return;
+            _undo.Add(() => set(own));
+            set(Tinted(own, t, lift));
+        }
+
+        private const float SkyLift = 4f, AmbientLift = 0.004f;
+
+        private static float Eased(Tint t)
+        {
+            float k = 1f - Mathf.Clamp01(t.Strength / 100f);
+            return 1f - k * k;
+        }
+
+        private static Color Toned(Color c, Tint t, float lift)
+        {
+            float k = Eased(t);
+            Color.RGBToHSV(t.Color, out float hue, out float sat, out float bright);
+            Color.RGBToHSV(c, out _, out float s0, out float v0);
+            Color target = Color.HSVToRGB(hue, Mathf.Max(sat * 0.9f, s0), Mathf.Max(v0, lift * bright * k));
+            target.a = c.a;
+            return Color.Lerp(c, target, k);
+        }
+
+        private static Gradient Tinted(Gradient src, Tint t, float lift)
+        {
+            GradientColorKey[] keys = src.colorKeys;
+            for (int i = 0; i < keys.Length; i++) keys[i].color = Toned(keys[i].color, t, lift);
             var g = new Gradient { mode = src.mode };
             g.SetKeys(keys, src.alphaKeys);
             return g;
@@ -516,124 +436,57 @@ namespace Bliss.Features.World
             unchecked { return h * 31 + (t != null && t.On ? t.Color.GetHashCode() * 7 + Mathf.RoundToInt(t.Strength) : 1); }
         }
 
+        private static int Mix(int h, float pct)
+        {
+            unchecked { return h * 31 + Mathf.RoundToInt(pct * 10f); }
+        }
+
         private static int Signature()
         {
-            unchecked
-            {
-                int h = 17;
-                h = Mix(h, _cfg.Sky); h = Mix(h, _cfg.CloudTint); h = Mix(h, _cfg.Light); h = Mix(h, _cfg.Ambient); h = Mix(h, _cfg.MoonTint);
-                return h == 0 ? 1 : h;
-            }
+            int h = 17;
+            h = Mix(h, _cfg.Sky); h = Mix(h, _cfg.CloudTint); h = Mix(h, _cfg.Light);
+            h = Mix(h, _cfg.SkyBrightness); h = Mix(h, _cfg.SkyContrast); h = Mix(h, _cfg.Stars);
+            h = Mix(h, _cfg.MoonSize); h = Mix(h, _cfg.MoonBrightness); h = Mix(h, _cfg.MoonHalo);
+            return h == 0 ? 1 : h;
         }
+
+        private static readonly WorldSky.AmbientChange Fill = (own, night) =>
+        {
+            float k = Eased(_cfg.Ambient);
+            Color c = Toned(own, _cfg.Ambient, AmbientLift * night) - own * (1f - k);
+            return (1f - k, new Color(Mathf.Max(0f, c.r), Mathf.Max(0f, c.g), Mathf.Max(0f, c.b), 1f));
+        };
 
         // Fog
 
-        private Camera _fogCam;
-        private MBOIT_Scattering _mboit;
-        private TOD_Scattering _tod;
-        private bool _fogOn, _fogLogged;
-        private Color _colorWas, _colorSet;
-        private float _densWas, _densSet, _todWas, _todSet;
-        private int _rewrites;
+        private const float ClearAir = 1e6f;
 
-        private static bool FogWanted => Allowed && (_cfg.FogTint.On || Mathf.Abs(_cfg.FogDensity - 100f) > 0.5f);
-        private static int _hookFrame = -100;
-        private static bool _hookLogged;
-
-        private static void ScatterPostfix(MBOIT_Scattering ___mboit_Scattering_0, TOD_Scattering ___tod_Scattering_0)
+        private sealed class FogPatch : ModulePatch
         {
-            try
+            protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(WeatherControllerRs), nameof(WeatherControllerRs.ControlScattering));
+
+            [PatchPostfix]
+            private static void Postfix(WeatherControllerRs __instance)
             {
-                var m = ___mboit_Scattering_0;
-                if (m == null || ___tod_Scattering_0 == null || !___tod_Scattering_0.MBOIT || !FogWanted) return;
-                _hookFrame = Time.frameCount;
-                float k = _cfg.FogTint.On ? Mathf.Clamp01(_cfg.FogTint.Strength / 100f) : 0f;
-                if (k > 0f)
+                try
                 {
-                    m.ScatterColorMultiplier = Color.Lerp(m.ScatterColorMultiplier, FogColor(), k);
-                    m.ScatterGreyscale = Mathf.Lerp(m.ScatterGreyscale, 0f, k);
+                    bool hidden = Cameras.LightVision.FogHidden;
+                    if (!hidden && !(Allowed && Moved(_cfg.FogDensity))) return;
+                    var value = __instance._scatteringFog?.VolumeValue;
+                    if (value == null) return;
+                    var fog = value.Baseline;
+                    float thick = hidden ? 0f : Mathf.Clamp(_cfg.FogDensity, 0f, 400f) / 100f;
+                    fog.Visibility = Mathf.Min(fog.Visibility / Mathf.Max(thick, 1e-6f), ClearAir);
+                    value.Baseline = fog;
                 }
-                m.ScatterDensityMultiplier *= Mathf.Clamp(_cfg.FogDensity, 0f, 400f) / 100f;
-                if (!_hookLogged)
-                {
-                    _hookLogged = true;
-                    Log.Detail("Atmosphere: fog color applied after the weather's own write (greyscale was " + m.ScatterGreyscale + ")");
-                }
+                catch (Exception ex) { Log.ErrorOnce("atmosphere.fog.hook", ex); }
             }
-            catch (Exception ex) { Log.ErrorOnce("atmosphere.fog.hook", ex); }
-        }
-
-        private void UpdateFog()
-        {
-            bool want = FogWanted;
-            try
-            {
-                var cam = GameCamera.Current;
-                if (cam != _fogCam)
-                {
-                    if (_fogOn) FogBack();
-                    _fogCam = cam;
-                    _mboit = cam != null ? cam.GetComponent<MBOIT_Scattering>() : null;
-                    _tod = cam != null ? cam.GetComponent<TOD_Scattering>() : null;
-                    _fogOn = false;
-                }
-                if (!want) { if (_fogOn) FogBack(); return; }
-                if (_mboit == null && _tod == null) return;
-
-                float dens = Mathf.Clamp(_cfg.FogDensity, 0f, 400f) / 100f;
-                bool hooked = Time.frameCount - _hookFrame <= 2;
-                if (_mboit != null && !hooked)
-                {
-                    if (!_fogOn || _mboit.ScatterColorMultiplier != _colorSet) { if (_fogOn) _rewrites++; _colorWas = _mboit.ScatterColorMultiplier; }
-                    if (!_fogOn || !Mathf.Approximately(_mboit.ScatterDensityMultiplier, _densSet)) _densWas = _mboit.ScatterDensityMultiplier;
-                    Color c = _cfg.FogTint.On ? Color.Lerp(_colorWas, FogColor(), Mathf.Clamp01(_cfg.FogTint.Strength / 100f)) : _colorWas;
-                    _mboit.ScatterColorMultiplier = _colorSet = c;
-                    _mboit.ScatterDensityMultiplier = _densSet = _densWas * dens;
-                }
-                if (_tod != null)
-                {
-                    if (!_fogOn || !Mathf.Approximately(_tod.GlobalDensity, _todSet)) _todWas = _tod.GlobalDensity;
-                    _tod.GlobalDensity = _todSet = _todWas * dens;
-                }
-                _fogOn = true;
-
-                if (!_fogLogged)
-                {
-                    _fogLogged = true;
-                    Log.Detail("Atmosphere: fog via " + (_mboit != null ? "MBOIT_Scattering (color " + _colorWas + ", density " + _densWas + ")" : "") +
-                             (_tod != null ? (_mboit != null ? " and " : "") + "TOD_Scattering (density " + _todWas + ")" : ""));
-                }
-                if (_rewrites == 120) { _rewrites++; Log.Detail("Atmosphere: the game keeps rewriting the fog color (taken as the new original each time)"); }
-            }
-            catch (Exception ex) { Log.ErrorOnce("atmosphere.fog", ex); }
-        }
-
-        private static Color FogColor()
-        {
-            Color c = _cfg.FogTint.Color;
-            float m = Mathf.Max(0.001f, Mathf.Max(c.r, Mathf.Max(c.g, c.b)));
-            return new Color(c.r / m, c.g / m, c.b / m, 1f);
-        }
-
-        private void FogBack()
-        {
-            _fogOn = false;
-            try
-            {
-                if (_mboit != null)
-                {
-                    if (_mboit.ScatterColorMultiplier == _colorSet) _mboit.ScatterColorMultiplier = _colorWas;
-                    if (Mathf.Approximately(_mboit.ScatterDensityMultiplier, _densSet)) _mboit.ScatterDensityMultiplier = _densWas;
-                }
-                if (_tod != null && Mathf.Approximately(_tod.GlobalDensity, _todSet)) _tod.GlobalDensity = _todWas;
-            }
-            catch { }
         }
 
         // Sky glow and fog
 
         private Shader _skyFogShader;
-        private bool _skyFogMissing, _skyFogLogged;
+        private bool _skyFogMissing;
         private Material _skyFogMat;
         private Camera _passCam;
         private DepthTextureMode _depthWas;
@@ -650,11 +503,12 @@ namespace Bliss.Features.World
             var cam = GameCamera.Current;
             bool sky = _cfg.Sky.On && _cfg.Sky.Strength > 0.5f;
             float flash = Lightning.Flash;
-            bool want = Allowed && cam != null && (sky || _cfg.OwnFog || _cfg.Mist || NightSkyOn || flash > 0.001f);
+            bool want = Allowed && cam != null && (sky || _cfg.FogTint.On || _cfg.MoonTint.On || _cfg.OwnFog || _cfg.Mist || NightSkyOn || flash > 0.001f);
             try
             {
                 if (!want || cam != _passCam) PassDetach();
-                if (!want) { ScreenPasses.Set(cam, ScreenPasses.Sky, null); return; }
+                if (!want || !_cfg.Mist) DropGround();
+                if (!want) return;
                 if (_skyFogShader == null)
                 {
                     if (_skyFogMissing) return;
@@ -662,20 +516,21 @@ namespace Bliss.Features.World
                     if (_skyFogShader == null) { _skyFogMissing = true; Log.Error("Atmosphere: SkyFog shader missing from bliss.bundle"); return; }
                 }
                 if (_skyFogMat == null) _skyFogMat = new Material(_skyFogShader) { name = "Bliss.SkyFog", hideFlags = HideFlags.DontSave };
-                if (_skyPass == null) _skyPass = (src, dst, flip) => { _skyFogMat.SetFloat("_FlipSrc", flip ? 1f : 0f); ScreenPasses.Blit(src, dst, _skyFogMat); };
+                if (_skyPass == null) _skyPass = DrawSkyPass;
                 if (_passCam == null)
                 {
                     _passCam = cam;
                     _depthWas = cam.depthTextureMode;
                     cam.depthTextureMode |= DepthTextureMode.Depth;
-                    if (!_skyFogLogged) { _skyFogLogged = true; Log.Detail("Atmosphere: sky and fog pass on camera '" + cam.name + "' (far " + cam.farClipPlane + " m)"); }
                 }
 
                 float night = Night();
-                float k = Mathf.Clamp01(_cfg.Sky.Strength / 100f);
-                k = 1f - (1f - k) * (1f - k);
+                float k = Eased(_cfg.Sky);
                 Color sc = _cfg.Sky.Color.linear;
                 _skyFogMat.SetColor("_SkyColor", new Color(sc.r, sc.g, sc.b, sky ? k : 0f));
+                Color gf = Hue(_cfg.FogTint.Color);
+                _skyFogMat.SetVector("_GameFog", new Vector4(gf.r, gf.g, gf.b, _cfg.FogTint.On ? Eased(_cfg.FogTint) : 0f));
+                SetMoon();
                 _skyFogMat.SetFloat("_SkyGlow", ExpLevel(_cfg.SkyGlow) * (1f + NightGlow * night) / Mathf.Max(0.05f, Mathf.Max(sc.r, Mathf.Max(sc.g, sc.b))));
                 _skyFogMat.SetColor("_FogColor", _cfg.FogTint.Color.linear);
                 _skyFogMat.SetVector("_FogParams", _cfg.OwnFog
@@ -701,16 +556,9 @@ namespace Bliss.Features.World
                 _skyFogMat.SetVector("_Aurora2", new Vector4(a2.r, a2.g, a2.b, 0f));
                 UpdateMeteor(night);
 
-                if (_cfg.Mist)
-                {
-                    float ground = cam.transform.position.y - 1.6f;
-                    try { if (GameState.Local != null) ground = GameState.Local.Transform.position.y; } catch { }
-                    Color mc = _cfg.MistColor.linear;
-                    _skyFogMat.SetVector("_Mist", new Vector4(ground, 1f / Mathf.Clamp(_cfg.MistHeight, 0.5f, 20f),
-                        0.06f * Mathf.Clamp(_cfg.MistDensity, 0f, 400f) / 100f, ExpLevel(35f) * (1f + 2f * night)));
-                    _skyFogMat.SetColor("_MistColor", new Color(mc.r, mc.g, mc.b, 0.9f));
-                }
-                else _skyFogMat.SetVector("_Mist", Vector4.zero);
+                Vector4 mist = _cfg.Mist ? Mist(cam, night) : Vector4.zero;
+                _mistOn = mist.z > 0f;
+                _skyFogMat.SetVector("_Mist", mist);
 
                 var t = cam.transform;
                 float tanY = Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad);
@@ -721,9 +569,42 @@ namespace Bliss.Features.World
                 _skyFogMat.SetVector("_CamPos", new Vector4(p.x, p.y, p.z, 0f));
                 _skyFogMat.SetVector("_UvRect", new Vector4(1f, 1f, 0f, 0f));
 
-                ScreenPasses.Set(cam, ScreenPasses.Sky, _skyPass);
+                ScreenPasses.Main.Set(ScreenPasses.Sky, _skyPass);
             }
-            catch (Exception ex) { Log.ErrorOnce("atmosphere.pass", ex); PassDetach(); ScreenPasses.Set(cam, ScreenPasses.Sky, null); }
+            catch (Exception ex) { Log.ErrorOnce("atmosphere.pass", ex); PassDetach(); }
+        }
+
+        private static readonly int MistTex = Shader.PropertyToID("_MistTex"), FlipSrc = Shader.PropertyToID("_FlipSrc");
+        private static readonly int FlakeTex = Shader.PropertyToID("_BlissFlakes"), FlakesOn = Shader.PropertyToID("_BlissFlakesOn");
+
+        private static bool DrawFlakes(CommandBuffer cmd, Camera cam, RenderTextureDescriptor size)
+        {
+            var snow = Cameras.LightVision.Snow;
+            var flakes = snow != null && snow.isActiveAndEnabled ? snow._flakes : null;
+            cmd.SetGlobalFloat(FlakesOn, flakes != null ? 1f : 0f);
+            if (flakes == null) return false;
+            cmd.GetTemporaryRT(FlakeTex, size.width, size.height, 0, FilterMode.Bilinear, RenderTextureFormat.RGB111110Float);
+            cmd.SetRenderTarget(FlakeTex);
+            cmd.ClearRenderTarget(false, true, Color.green);
+            cmd.SetViewProjectionMatrices(cam.worldToCameraMatrix, cam.nonJitteredProjectionMatrix);
+            foreach (var r in flakes) if (r != null && r.enabled) cmd.DrawRenderer(r, r.sharedMaterial, 0, 0);
+            cmd.SetGlobalTexture(FlakeTex, FlakeTex);
+            return true;
+        }
+
+        private void DrawSkyPass(CommandBuffer cmd, RenderTargetIdentifier src, RenderTargetIdentifier dst, RenderTextureDescriptor size, bool flip)
+        {
+            bool flakes = DrawFlakes(cmd, _passCam, size);
+            cmd.SetGlobalFloat(FlipSrc, flip ? 1f : 0f);
+            if (_mistOn)
+            {
+                cmd.GetTemporaryRT(MistTex, (size.width + 1) / 2, (size.height + 1) / 2, 0, FilterMode.Point, RenderTextureFormat.RGHalf, RenderTextureReadWrite.Linear);
+                cmd.Blit(src, MistTex, _skyFogMat, 1);
+                cmd.SetGlobalTexture(MistTex, MistTex);
+            }
+            cmd.Blit(src, dst, _skyFogMat, 0);
+            if (_mistOn) cmd.ReleaseTemporaryRT(MistTex);
+            if (flakes) cmd.ReleaseTemporaryRT(FlakeTex);
         }
 
         private void PassDetach()
@@ -733,10 +614,58 @@ namespace Bliss.Features.World
             _passCam = null;
         }
 
+        // Ground mist
+
+        private GroundMap _ground;
+        private bool _mistOn;
+
+        private Vector4 Mist(Camera cam, float night)
+        {
+            try
+            {
+                if (_ground == null) _ground = new GroundMap(LayerMask.GetMask("Terrain", "Water"), LayerMask.GetMask("LowPolyCollider"));
+                _ground.Tick(cam.transform.position, Time.time, Time.deltaTime);
+                _ground.Bind(_skyFogMat);
+                Color c = _cfg.MistColor.linear;
+                _skyFogMat.SetColor("_MistColor", new Color(c.r, c.g, c.b, 0.9f));
+                float height = Mathf.Clamp(_cfg.MistHeight, 0.5f, 20f);
+                return new Vector4(_ground.Top + 8f * height, 1f / height,
+                    0.06f * Mathf.Clamp(_cfg.MistDensity, 0f, 400f) / 100f * _ground.Fade, ExpLevel(35f) * (1f + 2f * night));
+            }
+            catch (Exception ex) { Log.ErrorOnce("atmosphere.mist", ex); return Vector4.zero; }
+        }
+
+        private void DropGround()
+        {
+            if (_ground == null) return;
+            try { _ground.Dispose(); } catch (Exception ex) { Log.ErrorOnce("atmosphere.mist.drop", ex); }
+            _ground = null;
+            _mistOn = false;
+        }
+
         private static float Night()
         {
-            try { var tod = Sky(); return tod != null ? 1f - Mathf.Clamp01(tod.LerpValue) : 0f; }
+            try { return WorldSky.Night; }
             catch { return 0f; }
+        }
+
+        private static Color Hue(Color c)
+        {
+            c = c.linear;
+            return c / Mathf.Max(0.001f, Mathf.Max(c.r, Mathf.Max(c.g, c.b)));
+        }
+
+        private const float MoonDegrees = 1.8f;
+
+        private void SetMoon()
+        {
+            var sky = _cfg.MoonTint.On ? WorldSky.Sky : null;
+            if (sky == null) { _skyFogMat.SetVector("_MoonTint", Vector4.zero); return; }
+            Vector3 at = sky.MoonDirection;
+            float size = sky.Profile._moon._meshSize * MoonDegrees * Mathf.Deg2Rad;
+            Color c = Hue(_cfg.MoonTint.Color);
+            _skyFogMat.SetVector("_MoonAt", new Vector4(at.x, at.y, at.z, 1f / Mathf.Max(size, 1e-3f)));
+            _skyFogMat.SetVector("_MoonTint", new Vector4(c.r, c.g, c.b, Eased(_cfg.MoonTint)));
         }
 
         // Shooting stars
@@ -826,25 +755,25 @@ namespace Bliss.Features.World
         private int _lookSig = -1;
         private float _deleteArmedUntil;
 
-        private static Newtonsoft.Json.Linq.JObject Without(Newtonsoft.Json.Linq.JObject o, string[] keys)
+        private static JObject Without(JObject o, string[] keys)
         {
             foreach (var k in keys) o.Remove(k);
             return o;
         }
 
-        private static Newtonsoft.Json.Linq.JObject Snapshot() => new Newtonsoft.Json.Linq.JObject
+        private static JObject Snapshot() => new JObject
         {
-            ["atmosphere"] = Without(Profiles.ToJson(_cfg), NotInLook),
-            ["worldfx"] = Without(Profiles.ToJson(WorldFxFeature.Settings_), NotInFxLook),
+            ["atmosphere"] = Without(Json.From(_cfg), NotInLook),
+            ["worldfx"] = Without(Json.From(WorldFxFeature.Settings_), NotInFxLook),
         };
 
-        private static void ApplyLook(Newtonsoft.Json.Linq.JObject atmo, Newtonsoft.Json.Linq.JObject fx)
+        private static void ApplyLook(JObject atmo, JObject fx)
         {
-            Profiles.Populate(Without(Profiles.ToJson(new Config()), NotInLook), _cfg);
-            if (atmo != null) Profiles.Populate(Without((Newtonsoft.Json.Linq.JObject)atmo.DeepClone(), NotInLook), _cfg);
+            Json.Populate(Without(Json.From(new Config()), NotInLook), _cfg);
+            if (atmo != null) Json.Populate(Without((JObject)atmo.DeepClone(), NotInLook), _cfg);
             var live = WorldFxFeature.Settings_;
-            Profiles.Populate(Without(Profiles.ToJson(new WorldFxFeature.Config()), NotInFxLook), live);
-            if (fx != null) Profiles.Populate(Without((Newtonsoft.Json.Linq.JObject)fx.DeepClone(), NotInFxLook), live);
+            Json.Populate(Without(Json.From(new WorldFxFeature.Config()), NotInFxLook), live);
+            if (fx != null) Json.Populate(Without((JObject)fx.DeepClone(), NotInFxLook), live);
             MenuSystem.MarkDirty();
         }
 
@@ -872,11 +801,11 @@ namespace Bliss.Features.World
                 try
                 {
                     if (_cfg.Looks.TryGetValue(name, out var saved))
-                        ApplyLook(saved["atmosphere"] as Newtonsoft.Json.Linq.JObject, saved["worldfx"] as Newtonsoft.Json.Linq.JObject);
+                        ApplyLook(saved["atmosphere"] as JObject, saved["worldfx"] as JObject);
                     else
                         foreach (var b in BuiltIn)
                             if (b.Name == name)
-                                ApplyLook(Newtonsoft.Json.Linq.JObject.Parse(b.Atmosphere), b.Fx != null ? Newtonsoft.Json.Linq.JObject.Parse(b.Fx) : null);
+                                ApplyLook(JObject.Parse(b.Atmosphere), b.Fx != null ? JObject.Parse(b.Fx) : null);
                     MenuSystem.Toast("Look: " + name);
                 }
                 catch (Exception ex) { Log.ErrorOnce("atmosphere.look", ex); MenuSystem.Toast("That look didn't load (see log)", error: true); }
@@ -975,11 +904,6 @@ namespace Bliss.Features.World
             ui.Slider("Thunder volume", ref _cfg.Thunder, 0f, 100f, 0, "%");
 
             ui.Separator();
-            ui.Tip("Snow, leaves and foliage of a season (experimental)");
-            int season = _cfg.Season > 0 ? _cfg.Season : _cfg.Winter ? SeasonNames.Length - 1 : 0;
-            if (ui.Dropdown("Season", ref season, SeasonNames)) { _cfg.Season = season; _cfg.Winter = false; }
-
-            ui.Separator();
             TintRows(ui, "Sky color", _cfg.Sky, "Tints the sky, day and night");
             using (ui.Disabled(!_cfg.Sky.On))
             {
@@ -987,9 +911,7 @@ namespace Bliss.Features.World
                 ui.Slider("Sky glow", ref _cfg.SkyGlow, 0f, 100f, 0, "");
             }
             TintRows(ui, "Cloud color", _cfg.CloudTint, null);
-            TintRows(ui, "Sunlight color", _cfg.Light, "Sun and moon light, and their rays");
-            ui.Tip("Light shafts through trees and windows");
-            ui.Slider("Sun rays", ref _cfg.SunRays, 0f, 300f, 0, "%");
+            TintRows(ui, "Sunlight color", _cfg.Light, "Sun and moon light");
             TintRows(ui, "Ambient color", _cfg.Ambient, "The light that fills shadows");
             ui.Slider("Sky brightness", ref _cfg.SkyBrightness, 25f, 200f, 0, "%");
             ui.Slider("Sky contrast", ref _cfg.SkyContrast, 25f, 200f, 0, "%");
@@ -1038,7 +960,7 @@ namespace Bliss.Features.World
                 ui.Tip("Fog brightness at night");
                 ui.Slider("Fog glow", ref _cfg.OwnFogGlow, 0f, 100f, 0, "");
             }
-            ui.Tip("Low fog that hugs the ground around you");
+            ui.Tip("Low fog that stays on the ground and floors");
             ui.Toggle("Ground mist", ref _cfg.Mist);
             using (ui.Disabled(!_cfg.Mist))
             {
@@ -1053,7 +975,7 @@ namespace Bliss.Features.World
                 _cfg.Sky.On = _cfg.CloudTint.On = _cfg.Light.On = _cfg.Ambient.On = _cfg.FogTint.On = _cfg.OwnFog = false;
                 _cfg.MoonTint.On = _cfg.Mist = _cfg.StarsAlways = _cfg.Aurora = _cfg.Meteors = false;
                 _cfg.SkyBrightness = _cfg.SkyContrast = _cfg.Stars = _cfg.FogDensity = 100f;
-                _cfg.MoonSize = _cfg.MoonBrightness = _cfg.MoonHalo = _cfg.SunRays = 100f;
+                _cfg.MoonSize = _cfg.MoonBrightness = _cfg.MoonHalo = 100f;
                 MenuSystem.MarkDirty();
             }
         }

@@ -6,13 +6,13 @@ using Bliss.Game;
 using Bliss.Menu;
 using Bliss.Render;
 using EFT;
-using EFT.Animations;
 using HarmonyLib;
+using SPTushonka.Reflection.Patching;
 using UnityEngine;
 
 namespace Bliss.Features.Movement
 {
-    [Phase(8)]
+    [Order(260)]
     public sealed class MovementExtrasFeature : Feature
     {
         public enum StuckMode { Hold, Toggle }
@@ -41,150 +41,144 @@ namespace Bliss.Features.Movement
 
         private static bool Allowed => GameState.InRaid && GameState.CombatAllowed;
         private static bool _stuck, _stuckToggled, _bhopHeld;
-        private static AccessTools.FieldRef<MovementContext, float> _freefall;
-        private static AccessTools.FieldRef<MovementState, MovementContext> _stateContext;
-        private static AccessTools.FieldRef<JumpPlayerState, float> _liftDelay, _timeDescending;
-        private static FieldInfo _jumpState;
-        private static AccessTools.FieldRef<JumpPlayerState, Vector2> _moveDir;
-        private static AccessTools.FieldRef<JumpPlayerState, Vector3> _airDir;
-        private static AccessTools.FieldRef<JumpPlayerState, float> _curMag, _initMag;
-        private static FieldInfo _sameDir, _minSpeed;
         private static bool _airOn;
         private static float _airSpeed;
 
         public override void Init()
         {
-            Patch(AccessTools.PropertyGetter(typeof(Player), "StateIsSuitableForHandInput"), postfix: nameof(HandInputPostfix));
-            Patch(AccessTools.Method(typeof(MovementContext), "ApplyGravity"), nameof(GravityPrefix));
-            Patch(AccessTools.Method(typeof(MovementContext), "ApplyMotion"), nameof(MotionPrefix));
-            Patch(AccessTools.Method(typeof(JumpPlayerState), "ManualAnimatorMoveUpdate"), nameof(JumpUpdatePrefix));
-            Patch(AccessTools.Method(typeof(JumpPlayerState), "Enter"), postfix: nameof(JumpEnterPostfix));
-            Patch(AccessTools.Method(typeof(JumpPlayerState), "ProcessJumpMovement"), nameof(AirPrefix));
-            Patch(AccessTools.Method(typeof(Player), "VisualPass"), nameof(VisualPassPrefix), nameof(VisualPassPostfix));
-            Patch(AccessTools.Method(typeof(Player.BaseGrenadeHandsController), "CheckHandsToBodyObstacles"), nameof(HandsObstaclePrefix));
-            Patch(AccessTools.Method(typeof(Player.BaseGrenadeHandsController), "FindThrowPosition"), postfix: nameof(ThrowPositionPostfix));
-            try
-            {
-                _freefall = AccessTools.FieldRefAccess<MovementContext, float>("FreefallTime");
-                _stateContext = AccessTools.FieldRefAccess<MovementState, MovementContext>("MovementContext");
-                _liftDelay = AccessTools.FieldRefAccess<JumpPlayerState, float>("_liftDelay");
-                _timeDescending = AccessTools.FieldRefAccess<JumpPlayerState, float>("_timeDescending");
-                _jumpState = AccessTools.Field(typeof(JumpPlayerState), "_jumpState");
-                _moveDir = AccessTools.FieldRefAccess<JumpPlayerState, Vector2>("_moveDirection");
-                _airDir = AccessTools.FieldRefAccess<JumpPlayerState, Vector3>("_initialNormalizedDirection");
-                _curMag = AccessTools.FieldRefAccess<JumpPlayerState, float>("_currentMagnitude");
-                _initMag = AccessTools.FieldRefAccess<JumpPlayerState, float>("_initialMagnitude");
-                _sameDir = AccessTools.Field(typeof(EFTHardSettings), "AIR_CONTROL_SAME_DIR");
-                _minSpeed = AccessTools.Field(typeof(EFTHardSettings), "AIR_MIN_SPEED");
-            }
-            catch (Exception ex) { Log.ErrorOnce("movement2.fields", ex); }
+            Hooks.Enable(new RunAndGunPatch());
+            Hooks.Enable(new GravityPatch());
+            Hooks.Enable(new RisePatch());
+            Hooks.Enable(new HopPatch());
+            Hooks.Enable(new TakeOffPatch());
+            Hooks.Enable(new AirControlPatch());
+            Hooks.Enable(new LeanPatch());
+            Hooks.Enable(new ReachPatch());
+            Hooks.Enable(new ThrowFromPatch());
             Overlay.BeforeDraw += PlaceCamera;
         }
 
-        private static void Patch(MethodBase m, string prefix = null, string postfix = null)
-        {
-            try
-            {
-                if (m == null) { Log.Error($"Movement: a patch target for {prefix ?? postfix} was not found"); return; }
-                Plugin.Harmony.Patch(m,
-                    prefix: prefix != null ? new HarmonyMethod(typeof(MovementExtrasFeature), prefix) : null,
-                    postfix: postfix != null ? new HarmonyMethod(typeof(MovementExtrasFeature), postfix) : null);
-            }
-            catch (Exception ex) { Log.ErrorOnce("movement2.patch." + m?.Name, ex); }
-        }
-
-        private static bool MyContext(MovementContext mc) => mc != null && ReferenceEquals(GameState.Local?.MovementContext, mc);
+        private static bool Mine(MovementContext mc) => mc != null && Bridge.Same(GameState.Local?.MovementContext, mc);
 
         // Run and gun
 
-        private static void HandInputPostfix(Player __instance, ref bool __result)
+        private sealed class RunAndGunPatch : ModulePatch
         {
-            if (__result || !_cfg.RunAndGun) return;
-            try
+            protected override MethodBase GetTargetMethod() => AccessTools.PropertyGetter(typeof(Player), nameof(Player.StateIsSuitableForHandInput));
+
+            [PatchPostfix]
+            private static void Postfix(Player __instance, ref bool __result)
             {
-                if (!ReferenceEquals(__instance, GameState.Local) || !Allowed) return;
-                var st = __instance.MovementContext?.CurrentState;
-                if (st != null && st.Name == EPlayerState.Sprint) __result = true;
+                if (__result || !_cfg.RunAndGun) return;
+                try
+                {
+                    if (!ReferenceEquals(__instance, GameState.Local) || !Allowed) return;
+                    var st = __instance.MovementContext?.CurrentState;
+                    if (st != null && st.Name == EPlayerState.Sprint) __result = true;
+                }
+                catch (Exception ex) { Log.ErrorOnce("movement2.gun", ex); }
             }
-            catch { }
         }
 
         // Air stuck
 
-        private static bool GravityPrefix(MovementContext __instance)
+        private sealed class GravityPatch : ModulePatch
         {
-            try
+            protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(MovementContext), nameof(MovementContext.ApplyGravity));
+
+            [PatchPrefix]
+            private static bool Prefix(MovementContext __instance)
             {
-                if (!_stuck || !MyContext(__instance)) return true;
-                if (_freefall != null) _freefall(__instance) = 0f;
-                return false;
+                try
+                {
+                    if (!_stuck || !Mine(__instance)) return true;
+                    __instance.FreefallTime = 0f;
+                    return false;
+                }
+                catch { return true; }
             }
-            catch { return true; }
         }
 
-        private static void MotionPrefix(MovementContext __instance, ref Vector3 motion)
+        private sealed class RisePatch : ModulePatch
         {
-            try { if (_stuck && motion.y > 0f && MyContext(__instance)) motion.y = 0f; }
-            catch { }
+            protected override MethodBase GetTargetMethod() => AccessTools.DeclaredMethod(typeof(MovementContext), nameof(MovementContext.ApplyMotion));
+
+            [PatchPrefix]
+            private static void Prefix(MovementContext __instance, ref UnityEngine.Vector3 motion)
+            {
+                try { if (_stuck && motion.y > 0f && Mine(__instance)) motion.y = 0f; }
+                catch (Exception ex) { Log.ErrorOnce("movement2.rise", ex); }
+            }
         }
 
         // Bunnyhop
 
-        private static void JumpUpdatePrefix(JumpPlayerState __instance)
+        private sealed class HopPatch : ModulePatch
         {
-            if (!_bhopHeld || _stateContext == null || _jumpState == null) return;
-            try
-            {
-                var mc = _stateContext(__instance);
-                if (!MyContext(mc) || !mc.IsGrounded) return;
-                if (Convert.ToInt32(_jumpState.GetValue(__instance)) != 1 || _timeDescending(__instance) <= 0f) return;
-                var me = GameState.Local;
-                if (!mc.CanJump || me.Physical == null || !me.Physical.CanJump) return;
-                __instance.Enter(true);
-            }
-            catch (Exception ex) { Log.ErrorOnce("movement2.bhop", ex); }
-        }
+            protected override MethodBase GetTargetMethod() => AccessTools.DeclaredMethod(typeof(JumpPlayerState), nameof(JumpPlayerState.ManualAnimatorMoveUpdate));
 
-        private static void JumpEnterPostfix(JumpPlayerState __instance)
-        {
-            if (_stateContext == null) return;
-            try
+            [PatchPrefix]
+            private static void Prefix(JumpPlayerState __instance)
             {
-                var mc = _stateContext(__instance);
-                if (!MyContext(mc)) return;
-                if (_airOn && _initMag != null) _airSpeed = Mathf.Max(_initMag(__instance), Hard(_minSpeed, 0.5f));
                 if (!_bhopHeld) return;
-                if (_liftDelay != null) _liftDelay(__instance) = 0f;
-                mc.RemoveStateSpeedLimit(Player.ESpeedLimit.Fall);
+                try
+                {
+                    var mc = __instance.MovementContext;
+                    if (!Mine(mc) || !mc.IsGrounded) return;
+                    if (__instance._jumpState != JumpPlayerState.EJumpState.Jump || __instance._timeDescending <= 0f) return;
+                    var me = GameState.Local;
+                    if (!mc.CanJump || me.Physical == null || !me.Physical.CanJump) return;
+                    __instance.Enter(true);
+                }
+                catch (Exception ex) { Log.ErrorOnce("movement2.bhop", ex); }
             }
-            catch (Exception ex) { Log.ErrorOnce("movement2.bhop.enter", ex); }
         }
 
-        private static float Hard(FieldInfo f, float fallback)
+        private sealed class TakeOffPatch : ModulePatch
         {
-            try { return f != null && EFTHardSettings.Instance != null ? (float)f.GetValue(EFTHardSettings.Instance) : fallback; }
-            catch { return fallback; }
-        }
+            protected override MethodBase GetTargetMethod() => AccessTools.DeclaredMethod(typeof(JumpPlayerState), nameof(JumpPlayerState.Enter));
 
-        private static void AirPrefix(JumpPlayerState __instance)
-        {
-            if (!_airOn || _moveDir == null || _stateContext == null || _airSpeed <= 0f) return;
-            try
+            [PatchPostfix]
+            private static void Postfix(JumpPlayerState __instance)
             {
-                var mc = _stateContext(__instance);
-                if (!MyContext(mc)) return;
-                float same = Mathf.Max(0.01f, Hard(_sameDir, 1f));
-                _initMag(__instance) = _airSpeed;
-                Vector2 keys = _moveDir(__instance);
-                if (keys.sqrMagnitude < 0.01f) return;
-                Vector3 dir = mc.TransformRotation * new Vector3(keys.x, 0f, keys.y);
-                dir.y = 0f;
-                if (dir.sqrMagnitude < 1e-4f) return;
-                _airDir(__instance) = dir.normalized;
-                _curMag(__instance) = _airSpeed;
-                _initMag(__instance) = _airSpeed / same;
+                try
+                {
+                    if (!_airOn && !_bhopHeld) return;
+                    var mc = __instance.MovementContext;
+                    if (!Mine(mc)) return;
+                    if (_airOn) _airSpeed = Mathf.Max(__instance._initialMagnitude, EFTHardSettings.Instance.AIR_MIN_SPEED);
+                    if (!_bhopHeld) return;
+                    __instance._liftDelay = 0f;
+                    mc.RemoveStateSpeedLimit(Player.ESpeedLimit.Fall);
+                }
+                catch (Exception ex) { Log.ErrorOnce("movement2.bhop.enter", ex); }
             }
-            catch (Exception ex) { Log.ErrorOnce("movement2.air", ex); }
+        }
+
+        private sealed class AirControlPatch : ModulePatch
+        {
+            protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(JumpPlayerState), nameof(JumpPlayerState.ProcessJumpMovement));
+
+            [PatchPrefix]
+            private static void Prefix(JumpPlayerState __instance)
+            {
+                if (!_airOn || _airSpeed <= 0f) return;
+                try
+                {
+                    var mc = __instance.MovementContext;
+                    if (!Mine(mc)) return;
+                    __instance._initialMagnitude = _airSpeed;
+                    Vector2 keys = __instance._moveDirection;
+                    if (keys.sqrMagnitude < 0.01f) return;
+                    Vector3 dir = (Quaternion)mc.TransformRotation * new Vector3(keys.x, 0f, keys.y);
+                    dir.y = 0f;
+                    if (dir.sqrMagnitude < 1e-4f) return;
+                    __instance._initialNormalizedDirection = dir.normalized;
+                    __instance._currentMagnitude = _airSpeed;
+                    __instance._initialMagnitude = _airSpeed / Mathf.Max(0.01f, EFTHardSettings.Instance.AIR_CONTROL_SAME_DIR);
+                }
+                catch (Exception ex) { Log.ErrorOnce("movement2.air", ex); }
+            }
         }
 
         // Extended lean
@@ -193,12 +187,23 @@ namespace Bliss.Features.Movement
         private static readonly List<Shifted> _shifted = new List<Shifted>(8);
         private static Vector3 _leanWorld;
         private static int _leanFrame = -10;
-        private static bool _camMoved, _logged;
+        private static bool _camMoved;
         private static float _tiltSign = 1f;
 
         private static bool LeanLive => _leanWorld != Vector3.zero && Time.frameCount - _leanFrame <= 2;
 
-        private static void VisualPassPrefix(Player __instance)
+        private sealed class LeanPatch : ModulePatch
+        {
+            protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(Player), nameof(Player.VisualPass));
+
+            [PatchPrefix]
+            private static void Prefix(Player __instance) => Unlean(__instance);
+
+            [PatchPostfix]
+            private static void Postfix(Player __instance) => Lean(__instance);
+        }
+
+        private static void Unlean(Player __instance)
         {
             if (_shifted.Count == 0 || !ReferenceEquals(__instance, GameState.Local)) return;
             foreach (var sh in _shifted)
@@ -206,7 +211,7 @@ namespace Bliss.Features.Movement
             _shifted.Clear();
         }
 
-        private static void VisualPassPostfix(Player __instance)
+        private static void Lean(Player __instance)
         {
             if (!ReferenceEquals(__instance, GameState.Local)) return;
             _leanWorld = Vector3.zero;
@@ -229,7 +234,6 @@ namespace Bliss.Features.Movement
                 _leanFrame = Time.frameCount;
                 var cam = GameCamera.Current;
                 _camMoved = cam != null && Moved(cam.transform);
-                if (!_logged) { _logged = true; LogLean(__instance, cam); }
             }
             catch (Exception ex) { Log.ErrorOnce("movement2.lean", ex); }
         }
@@ -291,46 +295,44 @@ namespace Bliss.Features.Movement
             catch (Exception ex) { Log.ErrorOnce("movement2.leancam", ex); }
         }
 
-        private static bool HandsObstaclePrefix(object[] __args, ref bool __result)
+        private sealed class ReachPatch : ModulePatch
         {
-            try
+            protected override MethodBase GetTargetMethod() =>
+                AccessTools.Method(typeof(Player.BaseGrenadeHandsController), nameof(Player.BaseGrenadeHandsController.CheckHandsToBodyObstacles));
+
+            [PatchPrefix]
+            private static bool Prefix(Player player, UnityEngine.Vector3 point, ref RaycastHit hit, ref UnityEngine.Vector3 correctedPoint, ref bool __result)
             {
-                if (!LeanLive || __args == null || __args.Length == 0 || !ReferenceEquals(__args[0], GameState.Local)) return true;
+                if (!LeanLive || !ReferenceEquals(player, GameState.Local)) return true;
+                hit = default;
+                correctedPoint = point;
                 __result = false;
                 return false;
             }
-            catch { return true; }
         }
 
-        private static void ThrowPositionPostfix(Player.BaseGrenadeHandsController __instance, ref Vector3 __result)
+        private sealed class ThrowFromPatch : ModulePatch
         {
-            try
-            {
-                var me = GameState.Local;
-                if (!LeanLive || me == null || !ReferenceEquals(__instance, me.HandsController)) return;
-                var cam = GameCamera.Current;
-                if (cam == null) return;
-                Vector3 eye = cam.transform.position + (_camMoved ? Vector3.zero : _leanWorld);
-                Vector3 dir = _leanWorld.normalized;
-                float past = Vector3.Dot(__result - eye, dir);
-                if (past < 0f) __result -= dir * past;
-            }
-            catch (Exception ex) { Log.ErrorOnce("movement2.throwpos", ex); }
-        }
+            protected override MethodBase GetTargetMethod() =>
+                AccessTools.Method(typeof(Player.BaseGrenadeHandsController), nameof(Player.BaseGrenadeHandsController.FindThrowPosition));
 
-        private static void LogLean(Player me, Camera cam)
-        {
-            var root = me.Transform?.Original;
-            string Path(Transform t)
+            [PatchPostfix]
+            private static void Postfix(Player.BaseGrenadeHandsController __instance, ref UnityEngine.Vector3 __result)
             {
-                string p = "";
-                for (int i = 0; t != null && t != root && i < 24; i++, t = t.parent) p = "/" + t.name + p;
-                return p;
+                try
+                {
+                    var me = GameState.Local;
+                    if (!LeanLive || me == null || !Bridge.Same(__instance, me.HandsController)) return;
+                    var cam = GameCamera.Current;
+                    if (cam == null) return;
+                    Vector3 from = __result;
+                    Vector3 eye = (Vector3)cam.transform.position + (_camMoved ? Vector3.zero : _leanWorld);
+                    Vector3 dir = _leanWorld.normalized;
+                    float past = Vector3.Dot(from - eye, dir);
+                    if (past < 0f) __result = from - dir * past;
+                }
+                catch (Exception ex) { Log.ErrorOnce("movement2.throwpos", ex); }
             }
-            var sb = new System.Text.StringBuilder("Extended lean moves:");
-            foreach (var sh in _shifted) sb.Append(' ').Append(Path(sh.T)).Append(';');
-            sb.Append(" camera ").Append(cam != null ? Path(cam.transform) : "none").Append(", moved with them: ").Append(_camMoved);
-            Log.Detail(sb.ToString());
         }
 
         // Frame
@@ -342,6 +344,7 @@ namespace Bliss.Features.Movement
                 _stuckToggled = !_stuckToggled;
                 if (_cfg.AirStuck && Allowed) MenuSystem.Toast(_stuckToggled ? "Air stuck" : "Air stuck off");
             }
+            if (!GameState.InRaid || !_cfg.AirStuck) _stuckToggled = false;
             bool keyOn = _cfg.AirStuckMode == StuckMode.Hold ? _cfg.AirStuckKey != KeyCode.None && Hotkey.Held(_cfg.AirStuckKey) : _stuckToggled;
             _stuck = _cfg.AirStuck && keyOn && Allowed && !MenuSystem.IsOpen;
 

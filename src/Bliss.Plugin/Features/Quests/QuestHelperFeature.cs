@@ -8,13 +8,12 @@ using Bliss.Render;
 using EFT;
 using EFT.Interactive;
 using EFT.Quests;
-using HarmonyLib;
 using TMPro;
 using UnityEngine;
 
 namespace Bliss.Features.Quests
 {
-    [Phase(8)]
+    [Order(290)]
     public sealed class QuestHelperFeature : Feature
     {
         public sealed class Config
@@ -27,6 +26,7 @@ namespace Bliss.Features.Quests
             public bool Panel;
             public KeyCode PanelKey = KeyCode.None;
             public bool OnlyThisMap = true;
+            public bool AnyMap = true;
             public float PanelTop = 30f;
             public float PanelSize = 11f;
             public float MaxQuests = 6f;
@@ -55,7 +55,7 @@ namespace Bliss.Features.Quests
             public string Text;
             public double Current;
             public float Needed;
-            public bool Here;
+            public bool Here, Elsewhere;
             public readonly List<Vector3> Zones = new List<Vector3>(2);
 
             public string[] ZoneText;
@@ -69,7 +69,8 @@ namespace Bliss.Features.Quests
         private sealed class QuestInfo
         {
             public string Name;
-            public bool Here;
+            public bool Here, Anywhere;
+            public int Rank => Here ? 0 : Anywhere ? 1 : 2;
             public readonly List<Objective> Objectives = new List<Objective>(4);
             public string MoreText;
         }
@@ -81,7 +82,6 @@ namespace Bliss.Features.Quests
         private float _nextQuests, _nextZones, _nextItems;
         private int _zoneTries;
         private string _locationObjectId;
-        private bool _logged;
 
         public override void Update()
         {
@@ -107,7 +107,7 @@ namespace Bliss.Features.Quests
             _zoneTries = 0;
             _nextQuests = _nextZones = _nextItems = 0f;
             _locationObjectId = null;
-            _logged = false;
+            _chapters = null;
         }
 
         // Zones
@@ -118,7 +118,7 @@ namespace Bliss.Features.Quests
         {
             _zoneTries++;
             int found = 0;
-            bool searched = false;
+
             try
             {
                 _zones.Clear();
@@ -130,20 +130,14 @@ namespace Bliss.Features.Quests
                         foreach (var go in scene.TriggerEntities)
                         {
                             if (go == null) continue;
-                            go.GetComponentsInChildren(true, _triggers);
+                            Bridge.Find(go, true, _triggers);
                             foreach (var t in _triggers) found += AddZone(t);
                         }
                     }
-                if (found == 0 && _zoneTries == 2)
-                {
-                    searched = true;
-                    foreach (var t in UnityEngine.Object.FindObjectsOfType<TriggerWithId>()) found += AddZone(t);
-                }
+                foreach (var t in UnityEngine.Object.FindObjectsByType<TriggerWithId>(FindObjectsInactive.Exclude, FindObjectsSortMode.None)) found += AddZone(t);
             }
             catch (Exception ex) { Log.ErrorOnce("quests.zones", ex); }
             if (found > 0) _zoneTries = 3;
-            if (found > 0 || _zoneTries >= 3)
-                Log.Detail($"Quests: {found} quest zones ({_zones.Count} ids){(searched ? ", scene search" : "")}");
             _nextQuests = 0f;
         }
 
@@ -187,46 +181,100 @@ namespace Bliss.Features.Quests
                 if (book == null) return;
                 foreach (var q in book)
                 {
-                    if (q == null || q.QuestStatus != EQuestStatus.Started) continue;
-                    var info = new QuestInfo { Name = SafeName(q) };
+                    if (q == null || q.QuestStatus != EQuestStatus.Started || q.Template?.IsInvisible == true) continue;
+                    var info = new QuestInfo { Name = NameOf(q, me) };
                     string loc = q.Template?.LocationId;
-                    info.Here = !string.IsNullOrEmpty(loc) && loc == _locationObjectId;
+                    info.Here = !string.IsNullOrEmpty(loc) && (loc == _locationObjectId || loc == Twin(_locationObjectId));
+                    bool any = string.Equals(loc, "any", StringComparison.OrdinalIgnoreCase);
+                    if (any) FindTargets(q);
 
                     foreach (var c in q.GetConditions<Condition>(EQuestStatus.AvailableForFinish))
                     {
                         if (c == null) continue;
                         bool done, visible;
-                        try { done = q.IsConditionDone(c) || q.CompletedConditions.Contains(c.id); } catch { done = false; }
+                        try { done = q.IsConditionDone(c) || q.CompletedConditions.Contains(c); } catch { done = false; }
                         if (done) continue;
                         try { visible = q.CheckVisibilityStatus(c); } catch { visible = true; }
                         if (!visible) continue;
 
-                        var o = new Objective { Text = Describe(c), Needed = c.value };
+                        string text = Describe(c);
+                        if (c is ConditionQuest && text == c.id.ToString()) continue;
+
+                        var o = new Objective { Text = text, Needed = c.value };
                         try { if (q.ProgressCheckers != null && q.ProgressCheckers.TryGetValue(c, out var pc) && pc != null) o.Current = pc.CurrentValue; } catch { }
                         Places(c, o, map);
                         Items(c, info.Name);
                         if (o.Zones.Count > 0) o.Here = true;
                         if (o.Here) info.Here = true;
+                        else if (any && !o.Elsewhere && RaidTask(c)) info.Anywhere = true;
                         info.Objectives.Add(o);
                     }
                     if (info.Objectives.Count > 0) _quests.Add(info);
                 }
-                _quests.Sort((a, b) => b.Here.CompareTo(a.Here));
-                if (!_logged && (_zoneTries >= 3 || _quests.Count == 0))
-                {
-                    _logged = true;
-                    int here = 0, placed = 0;
-                    foreach (var q in _quests) { if (q.Here) here++; foreach (var o in q.Objectives) if (o.Zones.Count > 0) placed++; }
-                    Log.Detail($"Quests: {_quests.Count} started with objectives left, {here} on this map, {placed} objectives with a place here, {_itemQuest.Count} item types wanted");
-                }
+                _quests.Sort((a, b) => a.Rank.CompareTo(b.Rank));
             }
             catch (Exception ex) { Log.ErrorOnce("quests.read", ex); }
         }
 
-        private static string SafeName(Quest q)
+        private static string Twin(string id) =>
+            id == "59fc81d786f774390775787e" ? "55f2d3fd4bdc2d5f408b4567" : id == "65b8d6f5cdde2479cb2a3125" ? "653e6760052c01c1c805532f" : null;
+
+        private static readonly HashSet<string> Money = new HashSet<string>
+            { "5449016a4bdc2d6f028b456f", "5696686a4bdc2da3298b456a", "569668774bdc2da2298b4568", "5d235b4d86f7742e017bc88a" };
+
+        private readonly HashSet<string> _finds = new HashSet<string>();
+
+        private void FindTargets(Quest q)
         {
-            try { var n = q.Template?.Name; if (!string.IsNullOrEmpty(n)) return n; } catch { }
+            _finds.Clear();
+            foreach (var c in q.GetConditions<ConditionFindItem>(EQuestStatus.AvailableForFinish))
+                if (c?.target != null) _finds.UnionWith(c.target);
+        }
+
+        private bool RaidTask(Condition c)
+        {
+            switch (c)
+            {
+                case ConditionCounterCreator cc:
+                    if (cc.Conditions != null)
+                        foreach (var child in cc.Conditions)
+                            if (child != null && child.GetType().Name.StartsWith("ConditionArena", StringComparison.Ordinal)) return false;
+                    return true;
+                case ConditionFindItem _: return true;
+                case ConditionHandoverItem h:
+                    if (h.target != null)
+                        foreach (var t in h.target) if (!Money.Contains(t) && !_finds.Contains(t)) return true;
+                    return false;
+                default: return c is ConditionZone || c is ConditionVisitPlace || c is ConditionLaunchFlare;
+            }
+        }
+
+        private Dictionary<string, string> _chapters;
+
+        private string NameOf(Quest q, Player me)
+        {
+            try
+            {
+                string n = q.Template?.Name;
+                if (!string.IsNullOrEmpty(n)) return n;
+                _chapters ??= Chapters(me);
+                if (_chapters.TryGetValue(q.Id, out n)) return n;
+            }
+            catch (Exception ex) { Log.ErrorOnce("quests.name", ex); }
             return q.Id ?? "Quest";
+        }
+
+        private static Dictionary<string, string> Chapters(Player me)
+        {
+            var map = new Dictionary<string, string>();
+            foreach (var q in me.QuestController.Quests)
+            {
+                string n = q?.Template?.IsMainQuest == true ? q.Template.Name : null;
+                if (string.IsNullOrEmpty(n)) continue;
+                foreach (var c in q.GetConditions<ConditionQuest>(EQuestStatus.AvailableForFinish))
+                    if (!string.IsNullOrEmpty(c?.target)) map[c.target] = n;
+            }
+            return map;
         }
 
         private static string Describe(Condition c)
@@ -241,14 +289,16 @@ namespace Bliss.Features.Quests
         {
             switch (c)
             {
-                case ConditionZone z: AddZoneTo(o, z.zoneId); break;
+                case ConditionZone z: AddZoneTo(o, z.zoneIds); break;
                 case ConditionVisitPlace v: AddZoneTo(o, v.target); break;
                 case ConditionLaunchFlare f: AddZoneTo(o, f.zoneID); break;
-                case ConditionInZone iz: if (iz.zoneIds != null) foreach (var id in iz.zoneIds) AddZoneTo(o, id); break;
+                case ConditionInZone iz: AddZoneTo(o, iz.zoneIds); break;
                 case ConditionLocation l:
-                    if (l.target != null)
-                        foreach (var t in l.target)
-                            if (!string.IsNullOrEmpty(t) && string.Equals(t, map, StringComparison.OrdinalIgnoreCase)) o.Here = true;
+                    if (l.target == null || l.target.Length == 0) break;
+                    bool here = false;
+                    foreach (var t in l.target) here |= string.Equals(t, map, StringComparison.OrdinalIgnoreCase);
+                    if (here) o.Here = true;
+                    else o.Elsewhere = true;
                     break;
                 case ConditionCounterCreator cc:
                     if (cc.Conditions != null) foreach (var child in cc.Conditions) if (child != null) Places(child, o, map);
@@ -256,10 +306,19 @@ namespace Bliss.Features.Quests
             }
         }
 
-        private void AddZoneTo(Objective o, string id)
+        private void AddZoneTo(Objective o, params string[] ids)
         {
-            if (string.IsNullOrEmpty(id) || !_zones.TryGetValue(id, out var list)) return;
-            foreach (var p in list) if (!o.Zones.Contains(p)) o.Zones.Add(p);
+            bool named = false, here = false;
+            if (ids != null)
+                foreach (var id in ids)
+                {
+                    if (string.IsNullOrEmpty(id)) continue;
+                    named = true;
+                    if (!_zones.TryGetValue(id, out var list)) continue;
+                    here = true;
+                    foreach (var p in list) if (!o.Zones.Contains(p)) o.Zones.Add(p);
+                }
+            if (named && !here && _zones.Count > 0) o.Elsewhere = true;
         }
 
         private void Items(Condition c, string quest)
@@ -276,10 +335,7 @@ namespace Bliss.Features.Quests
         {
             try
             {
-                if (!Comfort.Common.Singleton<AbstractGame>.Instantiated) return null;
-                var game = Comfort.Common.Singleton<AbstractGame>.Instance;
-                var prop = game != null ? AccessTools.Property(game.GetType(), "LocationObjectId") : null;
-                return prop?.GetValue(game) as string;
+                return Comfort.Common.Singleton<AbstractGame>.Instantiated ? Comfort.Common.Singleton<AbstractGame>.Instance.LocationObjectId : null;
             }
             catch { return null; }
         }
@@ -383,7 +439,7 @@ namespace Bliss.Features.Quests
             int shown = 0, max = Mathf.Max(1, Mathf.RoundToInt(_cfg.MaxQuests));
             foreach (var q in _quests)
             {
-                if (_cfg.OnlyThisMap && !q.Here) continue;
+                if (_cfg.OnlyThisMap && !q.Here && !(_cfg.AnyMap && q.Anywhere)) continue;
                 if (shown++ >= max) break;
                 Text2D.Draw(q.Name, new Vector2(x, y), size, _cfg.TitleColor, TextAlignmentOptions.TopLeft, font);
                 y -= line;
@@ -461,6 +517,8 @@ namespace Bliss.Features.Quests
             {
                 ui.Tip("Only quests with something to do on this map");
                 ui.Toggle("Only this map", ref _cfg.OnlyThisMap);
+                ui.Tip("Also quests you can do on any map");
+                using (ui.Disabled(!_cfg.OnlyThisMap)) ui.Toggle("Any-map quests", ref _cfg.AnyMap);
                 ui.Slider("Panel position", ref _cfg.PanelTop, 0f, 80f, 0, "%");
                 ui.Slider("Panel text size", ref _cfg.PanelSize, 9f, 16f, 0, "px");
                 ui.Slider("Max quests", ref _cfg.MaxQuests, 1f, 12f, 0, "");

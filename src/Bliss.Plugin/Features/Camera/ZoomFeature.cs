@@ -1,16 +1,19 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using Bliss.Core;
 using Bliss.Game;
 using Bliss.Menu;
 using Bliss.Render;
 using EFT;
 using HarmonyLib;
+using SPTushonka.Reflection.Patching;
 using UnityEngine;
 
 namespace Bliss.Features.Cameras
 {
-    [Phase(7)]
+    // Picture only
+    [Order(150)]
     public sealed class ZoomFeature : Feature
     {
         public sealed class Config
@@ -33,13 +36,7 @@ namespace Bliss.Features.Cameras
         public override void Init()
         {
             Overlay.BeforeDraw += Apply;
-            try
-            {
-                var rotate = AccessTools.Method(typeof(Player), "Rotate");
-                if (rotate == null) Log.Error("Zoom: Player.Rotate not found");
-                else Plugin.Harmony.Patch(rotate, prefix: new HarmonyMethod(typeof(ZoomFeature), nameof(RotatePrefix)));
-            }
-            catch (Exception ex) { Log.ErrorOnce("zoom.patch", ex); }
+            Hooks.Enable(new LookPatch());
         }
 
         public override void ListActive(List<string> into)
@@ -47,13 +44,15 @@ namespace Bliss.Features.Cameras
             if (_cfg.Enabled) into.Add("zoom");
         }
 
-        private static void RotatePrefix(Player __instance, ref Vector2 deltaRotation)
+        private sealed class LookPatch : ModulePatch
         {
-            try
+            protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(Player), nameof(Player.Rotate));
+
+            [PatchPrefix]
+            private static void Prefix(Player __instance, ref UnityEngine.Vector2 deltaRotation)
             {
-                if (_lookScale < 0.999f && _cfg.SlowMouse && ReferenceEquals(__instance, GameState.Local)) deltaRotation *= _lookScale;
+                if (_lookScale < 0.999f && _cfg.SlowMouse && ReferenceEquals(__instance, GameState.Local)) deltaRotation = (Vector2)deltaRotation * _lookScale;
             }
-            catch { }
         }
 
         private static void Apply()

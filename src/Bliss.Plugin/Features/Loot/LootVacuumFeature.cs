@@ -9,7 +9,7 @@ using UnityEngine;
 
 namespace Bliss.Features.Loot
 {
-    [Phase(8)]
+    [Order(250)]
     public sealed class LootVacuumFeature : Feature
     {
         public sealed class Config
@@ -159,7 +159,7 @@ namespace Bliss.Features.Loot
             foreach (var p in _pulled.Values)
             {
                 try { if (p.Item != null && p.Body != null) p.Body.isKinematic = p.WasKinematic; }
-                catch {  }
+                catch { }
             }
             _pulled.Clear();
         }

@@ -7,6 +7,9 @@ Shader "Bliss/EffectParticle"
         _AddSelf ("Additive amount", Range(0, 1)) = 1
         _AlphaFromRgb ("Alpha from brightness", Range(0, 1)) = 0
         _RgbFromAlpha ("Color from particle only", Range(0, 1)) = 0
+        _LifeTex ("Color over life", 2D) = "white" {}
+        _LifeOn ("Use color over life", Float) = 0
+        _Sheet ("Columns, rows, row, plays", Vector) = (1, 1, 0, 0)
     }
     SubShader
     {
@@ -20,17 +23,20 @@ Shader "Bliss/EffectParticle"
             CGPROGRAM
             #pragma vertex vert
             #pragma fragment frag
+            #pragma target 3.0
             #include "UnityCG.cginc"
+            #include "Life.cginc"
 
             sampler2D _MainTex;
             float4 _MainTex_ST;
             half _Boost, _AddSelf, _AlphaFromRgb, _RgbFromAlpha;
+            float4 _Sheet;
 
             struct appdata
             {
                 float4 vertex : POSITION;
                 fixed4 color : COLOR;
-                float2 uv : TEXCOORD0;
+                float4 uv : TEXCOORD0;
             };
 
             struct v2f
@@ -44,8 +50,11 @@ Shader "Bliss/EffectParticle"
             {
                 v2f o;
                 o.pos = UnityObjectToClipPos(v.vertex);
-                o.color = v.color;
-                o.uv = TRANSFORM_TEX(v.uv, _MainTex);
+                o.color = v.color * Life(v.uv.zw);
+                float row = _Sheet.z < 0 ? floor(frac(v.uv.w * 97.0) * _Sheet.y) : _Sheet.z;
+                float col = _Sheet.w * floor(v.uv.z * 0.999 * _Sheet.x);
+                float2 uv = (v.uv.xy + float2(col, _Sheet.y - 1 - row)) / _Sheet.xy;
+                o.uv = TRANSFORM_TEX(uv, _MainTex);
                 return o;
             }
 

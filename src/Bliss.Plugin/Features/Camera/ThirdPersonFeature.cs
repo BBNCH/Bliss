@@ -9,7 +9,7 @@ using UnityEngine;
 
 namespace Bliss.Features.Cameras
 {
-    [Phase(7)]
+    [Order(170)]
     public sealed class ThirdPersonFeature : Feature
     {
         public sealed class Config

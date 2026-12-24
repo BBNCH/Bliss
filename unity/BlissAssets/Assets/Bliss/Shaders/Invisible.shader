@@ -1,3 +1,4 @@
+// Only casts shadows
 Shader "Bliss/Invisible"
 {
     SubShader

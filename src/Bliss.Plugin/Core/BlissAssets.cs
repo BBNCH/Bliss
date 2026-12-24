@@ -1,4 +1,5 @@
 using System.IO;
+using SPTushonka.Reflection.Il2Cpp;
 using UnityEngine;
 
 namespace Bliss.Core
@@ -20,12 +21,7 @@ namespace Bliss.Core
             }
 
             Bundle = AssetBundle.LoadFromFile(path);
-            if (Bundle == null)
-            {
-                Log.Error($"{BundleName} failed to load. Was it built with Unity 2022.3.43f1?");
-                return;
-            }
-            Log.Detail($"Loaded {BundleName}: {string.Join(", ", Bundle.GetAllAssetNames())}");
+            if (Bundle == null) Log.Error($"{BundleName} failed to load. Was it built with Unity 6000.5.7f1?");
         }
 
         public static T Get<T>(string name) where T : Object

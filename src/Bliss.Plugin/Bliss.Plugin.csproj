@@ -1,44 +1,23 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>netstandard2.1</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <AssemblyName>Bliss</AssemblyName>
     <RootNamespace>Bliss</RootNamespace>
-    <Version>0.10.1</Version>
+    <Version>1.0.0</Version>
     <LangVersion>latest</LangVersion>
     <Nullable>disable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
-    <Libs>$(MSBuildThisFileDirectory)..\..\libs\</Libs>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
     <!-- Set SptDir to your SPT folder to deploy after a build -->
     <SptDir Condition="'$(SptDir)' == ''">$(SPT_DIR)</SptDir>
   </PropertyGroup>
+
   <ItemGroup>
-    <Reference Include="$(Libs)Assembly-CSharp.dll" Private="false" />
-    <Reference Include="$(Libs)Comfort.dll" Private="false" />
-    <Reference Include="$(Libs)Comfort.Unity.dll" Private="false" />
-    <Reference Include="$(Libs)Sirenix.Serialization.dll" Private="false" />
-    <Reference Include="$(Libs)ItemComponent.Types.dll" Private="false" />
-    <Reference Include="$(Libs)AnimationSystem.Types.dll" Private="false" />
-    <Reference Include="$(Libs)DissonanceVoip.dll" Private="false" />
-    <Reference Include="$(Libs)BepInEx.dll" Private="false" />
-    <Reference Include="$(Libs)0Harmony.dll" Private="false" />
-    <Reference Include="$(Libs)Newtonsoft.Json.dll" Private="false" />
-    <Reference Include="$(Libs)DOTween.dll" Private="false" />
-    <Reference Include="$(Libs)Unity.TextMeshPro.dll" Private="false" />
-    <Reference Include="$(Libs)UnityEngine.dll" Private="false" />
-    <Reference Include="$(Libs)UnityEngine.CoreModule.dll" Private="false" />
-    <Reference Include="$(Libs)UnityEngine.PhysicsModule.dll" Private="false" />
-    <Reference Include="$(Libs)UnityEngine.ParticleSystemModule.dll" Private="false" />
-    <Reference Include="$(Libs)UnityEngine.AudioModule.dll" Private="false" />
-    <Reference Include="$(Libs)UnityEngine.AssetBundleModule.dll" Private="false" />
-    <Reference Include="$(Libs)UnityEngine.ImageConversionModule.dll" Private="false" />
-    <Reference Include="$(Libs)UnityEngine.InputLegacyModule.dll" Private="false" />
-    <Reference Include="$(Libs)UnityEngine.TextRenderingModule.dll" Private="false" />
-    <Reference Include="$(Libs)UnityEngine.TextCoreFontEngineModule.dll" Private="false" />
-    <Reference Include="$(Libs)UnityEngine.UI.dll" Private="false" />
-    <Reference Include="$(Libs)UnityEngine.UIModule.dll" Private="false" />
-    <Reference Include="$(Libs)UnityEngine.IMGUIModule.dll" Private="false" />
+    <PackageReference Include="BepInEx.Unity.IL2CPP" Version="6.0.0-be.94" IncludeAssets="compile" PrivateAssets="all" />
+    <PackageReference Include="EscapeFromTushonka.GameLibs" Version="1.3.5.1-48982.8" PrivateAssets="all" />
+    <PackageReference Include="SPTushonka.Modules" Version="5.0.0" IncludeAssets="compile" PrivateAssets="all" />
   </ItemGroup>
 
   <Target Name="Deploy" AfterTargets="Build" Condition="'$(SkipDeploy)' != 'true' And '$(SptDir)' != ''">

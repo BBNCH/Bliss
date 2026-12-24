@@ -17,20 +17,6 @@ namespace Bliss.Features.Fun.Models
         public static bool IsFinger(int slot) => slot >= FingerBase && slot < Count;
         public static int SideOf(int slot) => slot >= FingerBase ? (slot - FingerBase) / 5 : slot >= LimbBase ? (slot - LimbBase) / Parts : -1;
 
-        private static readonly string[] PartNames = { "shoulder", "upper arm", "forearm", "hand", "thigh", "calf", "foot", "toes" };
-        private static readonly string[] FingerNames = { "thumb", "index", "middle", "ring", "pinky" };
-
-        public static string Name(int slot)
-        {
-            if (slot == Hips) return "hips";
-            if (slot == Neck) return "neck";
-            if (slot == Head) return "head";
-            if (slot == Spine) return "spine";
-            if (slot < FingerBase) { int s = (slot - LimbBase) / Parts; return (s == 0 ? "left " : "right ") + PartNames[(slot - LimbBase) % Parts]; }
-            int f = slot - FingerBase;
-            return (f < 5 ? "left " : "right ") + FingerNames[f % 5];
-        }
-
         private static readonly HashSet<string> DropTokens = new HashSet<string>
         {
             "base", "bip", "bip01", "bip001", "valvebiped", "def", "deform", "armature", "cc", "j", "c", "b",
@@ -281,24 +267,6 @@ namespace Bliss.Features.Fun.Models
             n = n.ToLowerInvariant();
             int cut = n.LastIndexOf('_');
             return cut > 0 && BoneMap.IsCopySuffix(n.Substring(cut + 1)) ? n.Substring(0, cut) : n;
-        }
-
-        public string Describe(IList<string> names)
-        {
-            var sb = new StringBuilder();
-            for (int s = 0; s < BoneMap.FingerBase; s++)
-            {
-                if (s == BoneMap.Spine) { sb.Append("spine=["); for (int k = 0; k < SpineChain.Count; k++) sb.Append(k > 0 ? "," : "").Append(names[SpineChain[k]]); sb.Append("] "); continue; }
-                sb.Append(BoneMap.Name(s)).Append('=').Append(Slot[s] >= 0 ? names[Slot[s]] : "-").Append(' ');
-            }
-            for (int f = 0; f < 10; f++)
-            {
-                sb.Append(BoneMap.Name(BoneMap.FingerBase + f)).Append("=[");
-                if (Fingers[f] != null) for (int k = 0; k < Fingers[f].Length; k++) sb.Append(k > 0 ? "," : "").Append(names[Fingers[f][k]]);
-                sb.Append("] ");
-            }
-            sb.Append("followers=").Append(Followers.Count);
-            return sb.ToString();
         }
     }
 }

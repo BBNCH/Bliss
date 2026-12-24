@@ -1,6 +1,7 @@
 using System;
-using System.Collections.Generic;
 using Bliss.Core;
+using RenderStackStructure.Core;
+using RenderStackStructure.GlobalFogStructure;
 using UnityEngine;
 
 namespace Bliss.Features.Cameras
@@ -10,11 +11,14 @@ namespace Bliss.Features.Cameras
         private static Camera _cam;
         private static Light _light;
         private static bool _on, _fogOff, _unityFog;
-        private static readonly List<Behaviour> _disabled = new List<Behaviour>();
-        private static readonly List<PrismEffects> _prism = new List<PrismEffects>();
+        private static GlobalFog _levelFog;
 
         public static bool Active => _on;
         public static bool FogHidden => _on && _fogOff;
+        public static float Level => _on && _light != null ? _light.intensity : 0f;
+
+        public static SnowFlakes Snow;
+        public static LightRenderMode Mode => Snow != null ? LightRenderMode.ForceVertex : LightRenderMode.ForcePixel;
 
         public const float FullIntensity = 0.4f;
 
@@ -34,39 +38,32 @@ namespace Bliss.Features.Cameras
                     _light.type = LightType.Directional;
                     _light.shadows = LightShadows.None;
                     _light.color = Color.white;
-                    _light.renderMode = LightRenderMode.ForcePixel;
                 }
 
+                _light.renderMode = Mode;
                 _light.intensity = brightness;
                 _light.transform.rotation = Bliss.Render.GameCamera.FillLightRotation(cam);
 
-                if (noFog && !_fogOff) FogOff(cam);
+                if (noFog && !_fogOff) FogOff();
                 else if (!noFog && _fogOff) FogOn();
                 if (_fogOff) RenderSettings.fog = false;
             }
             catch (Exception ex) { Log.ErrorOnce("vision.light", ex); Off(); }
         }
 
-        private static void FogOff(Camera cam)
+        private static void FogOff()
         {
             _fogOff = true;
             _unityFog = RenderSettings.fog;
-            foreach (var b in cam.GetComponents<Behaviour>())
-            {
-                if (b == null || !b.enabled) continue;
-                if (b is TOD_Scattering || b is MBOIT_Scattering) { b.enabled = false; _disabled.Add(b); }
-            }
-            foreach (var p in cam.GetComponents<PrismEffects>())
-                if (p != null && p.useFog) { p.useFog = false; _prism.Add(p); }
+            var fog = RenderStackInstance.GetFeature<GlobalFog>();
+            if (fog != null && fog.IsEnabled) { fog.IsEnabled = false; _levelFog = fog; }
         }
 
         private static void FogOn()
         {
             _fogOff = false;
-            foreach (var b in _disabled) if (b != null) b.enabled = true;
-            foreach (var p in _prism) if (p != null) p.useFog = true;
-            _disabled.Clear();
-            _prism.Clear();
+            if (_levelFog != null) _levelFog.IsEnabled = true;
+            _levelFog = null;
             RenderSettings.fog = _unityFog;
         }
 

@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
+using System.Reflection;
 using System.Threading.Tasks;
 using Bliss.Core;
 using Bliss.Features.Cameras;
@@ -11,11 +11,13 @@ using Bliss.Game;
 using Bliss.Menu;
 using EFT;
 using HarmonyLib;
+using SPTushonka.Reflection.Il2Cpp;
+using SPTushonka.Reflection.Patching;
 using UnityEngine;
 
 namespace Bliss.Features.Fun
 {
-    [Phase(9)]
+    [Order(400)]
     public sealed class ModelFeature : Feature
     {
         public sealed class Config
@@ -43,11 +45,11 @@ namespace Bliss.Features.Fun
         private string[] _labels = Array.Empty<string>();
         private Task<GltfModel> _parse;
         private string _parsePath;
-        private readonly Stopwatch _loadTime = new Stopwatch();
         private ModelAsset _asset;
         private string _failedPath;
         private string _status = "";
 
+        // Your own body renderers
         private readonly BodySwap _swap = new BodySwap();
         private BodyFit _fit;
         private bool _swung;
@@ -56,14 +58,16 @@ namespace Bliss.Features.Fun
         private int _refits;
         private float _retryAt, _nextCheck;
 
+        // Hidden gear
         private readonly Dictionary<Renderer, bool> _hidden = new Dictionary<Renderer, bool>();
-        private readonly List<Renderer> _scan = new List<Renderer>(256);
+        private readonly Il2CppSystem.Collections.Generic.List<Renderer> _scan = new Il2CppSystem.Collections.Generic.List<Renderer>();
         private readonly List<Renderer> _skin = new List<Renderer>();
         private readonly HashSet<Renderer> _skins = new HashSet<Renderer>();
         private readonly List<Renderer> _back = new List<Renderer>();
         private float _nextScan;
         private GameObject _handsWas;
 
+        // Package effects
         private ModelPack _pack;
         private EffectTextures _fxTextures;
         private List<ModelPack.Effect> _handList = new List<ModelPack.Effect>(), _feetList = new List<ModelPack.Effect>();
@@ -78,32 +82,34 @@ namespace Bliss.Features.Fun
         {
             try { Directory.CreateDirectory(Dir); } catch (Exception ex) { Log.ErrorOnce("model.dir", ex); }
             Rescan();
-            try
+            Hooks.Enable(new ReboundPatch());
+            Hooks.Enable(new ReleasedPatch());
+        }
+
+        private sealed class ReboundPatch : ModulePatch
+        {
+            protected override MethodBase GetTargetMethod() => AccessTools.DeclaredMethod(typeof(Diz.Skinning.Skin), nameof(Diz.Skinning.Skin.ApplySkin));
+
+            [PatchPostfix]
+            private static void Postfix(Diz.Skinning.Skin __instance)
             {
-                var apply = AccessTools.Method(typeof(Diz.Skinning.Skin), "ApplySkin");
-                var unskin = AccessTools.Method(typeof(Diz.Skinning.Skin), "Unskin");
-                if (apply == null || unskin == null) Log.Error("Model: Skin.ApplySkin or Skin.Unskin not found");
-                else
-                {
-                    Plugin.Harmony.Patch(apply, postfix: new HarmonyMethod(typeof(ModelFeature), nameof(ApplySkinPostfix)));
-                    Plugin.Harmony.Patch(unskin, prefix: new HarmonyMethod(typeof(ModelFeature), nameof(UnskinPrefix)));
-                }
+                if (!BodySwap.Any) return;
+                try { BodySwap.Rebound(__instance.SkinnedMeshRenderer); }
+                catch (Exception ex) { Log.ErrorOnce("model.rebound", ex); }
             }
-            catch (Exception ex) { Log.ErrorOnce("model.patch", ex); }
         }
 
-        private static void ApplySkinPostfix(Diz.Skinning.Skin __instance)
+        private sealed class ReleasedPatch : ModulePatch
         {
-            if (!BodySwap.Any) return;
-            try { BodySwap.Rebound(__instance.SkinnedMeshRenderer); }
-            catch (Exception ex) { Log.ErrorOnce("model.rebound", ex); }
-        }
+            protected override MethodBase GetTargetMethod() => AccessTools.DeclaredMethod(typeof(Diz.Skinning.Skin), nameof(Diz.Skinning.Skin.Unskin));
 
-        private static void UnskinPrefix(Diz.Skinning.Skin __instance)
-        {
-            if (!BodySwap.Any) return;
-            try { BodySwap.Released(__instance.SkinnedMeshRenderer); }
-            catch (Exception ex) { Log.ErrorOnce("model.released", ex); }
+            [PatchPrefix]
+            private static void Prefix(Diz.Skinning.Skin __instance)
+            {
+                if (!BodySwap.Any) return;
+                try { BodySwap.Released(__instance.SkinnedMeshRenderer); }
+                catch (Exception ex) { Log.ErrorOnce("model.released", ex); }
+            }
         }
 
         private void Rescan()
@@ -161,7 +167,6 @@ namespace Bliss.Features.Fun
             {
                 _parsePath = want;
                 _status = "Loading " + Path.GetFileNameWithoutExtension(want);
-                _loadTime.Restart();
                 _parse = Task.Run(() => GltfModel.Load(want));
                 return;
             }
@@ -184,12 +189,7 @@ namespace Bliss.Features.Fun
             {
                 _asset.Step();
                 if (_asset.Error != null) { string p = _asset.Path, why = _asset.Error; Unload(); Fail(p, why); }
-                else if (_asset.Ready)
-                {
-                    _loadTime.Stop();
-                    _status = Path.GetFileNameWithoutExtension(want) + " loaded";
-                    Log.Detail($"Model {Path.GetFileName(want)} built in {_loadTime.ElapsedMilliseconds} ms ({_asset.Drawn.Count} meshes)");
-                }
+                else if (_asset.Ready) _status = Path.GetFileNameWithoutExtension(want) + " loaded";
             }
         }
 
@@ -285,7 +285,7 @@ namespace Bliss.Features.Fun
                         _status = "The game keeps putting your body back";
                         Log.Warn("Model: the game keeps replacing your body renderers, model left off");
                     }
-                    else { _retryAt = 0f; Log.Detail("Model: the game replaced part of your body, fitting again"); }
+                    else _retryAt = 0f;
                     return;
                 }
             }
@@ -322,10 +322,8 @@ namespace Bliss.Features.Fun
         private EffectInstance Spawn(ModelPack.Effect fx)
         {
             if (_fxTextures == null) _fxTextures = new EffectTextures(Path.Combine(_pack.EffectsDir, "textures"));
-            var watch = Stopwatch.StartNew();
             var made = EffectBuilder.Build(_pack, fx, _fxTextures);
-            if (made == null) { _fxFailed.Add(fx.Id); _status = "Couldn't build the effect " + fx.Label; return null; }
-            Log.Detail($"Model effect {fx.Label} built in {watch.ElapsedMilliseconds} ms ({made.Systems.Count} particle systems)");
+            if (made == null) { _fxFailed.Add(fx.Id); _status = "Couldn't build the effect " + fx.Label; }
             return made;
         }
 
@@ -361,7 +359,7 @@ namespace Bliss.Features.Fun
                 if (_groundMask == 0) _groundMask = LayerMask.GetMask("LowPolyCollider", "HighPolyCollider", "Terrain");
                 Vector3 p = me.Position;
                 bool ground = Physics.Raycast(p + Vector3.up * 0.3f, Vector3.down, out var hit, 0.6f, _groundMask, QueryTriggerInteraction.Ignore);
-                _feet.Root.transform.SetPositionAndRotation((ground ? hit.point : p) + _feetFx.Offset, Quaternion.identity);
+                _feet.Root.transform.SetPositionAndRotation((ground ? (Vector3)hit.point : p) + _feetFx.Offset, Quaternion.identity);
                 _feet.Emitting = ground && (me.HealthController == null || me.HealthController.IsAlive);
             }
         }
@@ -380,17 +378,13 @@ namespace Bliss.Features.Fun
             var bones = body.SkeletonRootJoint?.Bones;
             var main = new List<SkinnedMeshRenderer>();
             var hands = new List<SkinnedMeshRenderer>();
-            var slots = new List<string>();
             foreach (var kv in body.BodySkins)
             {
                 if (kv.Value == null) continue;
-                slots.Add(kv.Key.ToString());
                 (kv.Key == EBodyModelPart.Hands ? hands : main).AddRange(kv.Value.GetComponentsInChildren<SkinnedMeshRenderer>(true));
             }
             string error = "player skeleton not ready";
-            var watch = Stopwatch.StartNew();
-            _fit = bones == null || main.Count == 0 ? null : BodyFit.Build(_asset, bones, main, hands, out error, _pack?.Size ?? 1f);
-            string name = Path.GetFileNameWithoutExtension(_asset.Path);
+            _fit = bones == null || main.Count == 0 ? null : BodyFit.Build(_asset, bones.ToManagedDictionary(), main, hands, out error, _pack?.Size ?? 1f);
             if (_fit == null)
             {
                 string status = "Couldn't fit the model: " + error;
@@ -398,10 +392,7 @@ namespace Bliss.Features.Fun
                 _status = status;
                 return false;
             }
-            _status = $"{name}: {_fit.Mapped} bones matched";
-            Log.Detail($"Model {name} fitted in {watch.ElapsedMilliseconds} ms to {string.Join(", ", slots)}: {_fit.Describe()}; {_fit.Note}");
-            Log.Detail("Model bones: " + _fit.ModelMap);
-            Log.Detail("Player bones: " + _fit.EftMap);
+            _status = $"{Path.GetFileNameWithoutExtension(_asset.Path)}: {_fit.Mapped} bones matched";
             return true;
         }
 
@@ -428,7 +419,7 @@ namespace Bliss.Features.Fun
                 var handsT = hands != null ? hands.transform : null;
                 _skins.Clear();
                 foreach (var skin in body.BodySkins.Values)
-                    if (skin != null) { skin.GetComponentsInChildren(true, _skin); _skins.UnionWith(_skin); }
+                    if (skin != null) { Bridge.Find(skin, true, _skin); _skins.UnionWith(_skin); }
                 _scan.Clear();
                 body.GetRenderersNonAlloc(_scan);
                 foreach (var r in _scan)

@@ -1,15 +1,19 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using Bliss.Core;
 using Bliss.Game;
 using Bliss.Menu;
 using EFT;
+using EFT.InputSystem;
+using EFT.InventoryLogic;
 using HarmonyLib;
+using SPTushonka.Reflection.Patching;
 using UnityEngine;
 
 namespace Bliss.Features.Movement
 {
-    [Phase(7)]
+    [Order(120)]
     public sealed class MovementFeature : Feature
     {
         public enum SpeedMethod { Speed, Teleport }
@@ -40,138 +44,144 @@ namespace Bliss.Features.Movement
 
         private static bool Allowed => GameState.InRaid && GameState.CombatAllowed;
 
-        private static AccessTools.FieldRef<JumpPlayerState, float> _jumpBoost;
-        private static Action<PhysicalBase> _invokeWeightUpdated;
-        private static Func<PhysicalBase, Vector3, float, float> _calculateValue;
-        private static AccessTools.FieldRef<MovementState, MovementContext> _stateContext;
-        private static AccessTools.FieldRef<MovePlayerState, Vector2> _prevDirection;
-        private static AccessTools.FieldRef<MovePlayerState, float> _moveTime;
-
-        // Setup
-
         public override void Init()
         {
-            Patch(typeof(Physical), "OnWeightUpdated", postfix: nameof(WeightPostfix));
-            Patch(typeof(MovementContext), "ApplyMotion", prefix: nameof(MotionPrefix));
-            Patch(typeof(JumpPlayerState), "Enter", postfix: nameof(JumpPostfix));
-            Patch(typeof(MovePlayerState), "UpdateMovementDirection", prefix: nameof(DirectionPrefix));
-            Patch(typeof(JumpLandingState), "ManualAnimatorMoveUpdate", prefix: nameof(LandingPrefix), postfix: nameof(LandingPostfix));
-            Patch(typeof(MovementState), "Jump", prefix: nameof(LandingJumpPrefix));
-            Patch(typeof(EFT.HealthSystem.ActiveHealthController), "HandleFall", prefix: nameof(FallPrefix));
-            try
-            {
-                int n = 0;
-                foreach (var m in AccessTools.GetDeclaredMethods(typeof(MovementContext)))
-                    if (m.Name == "AddStateSpeedLimit")
-                    {
-                        Plugin.Harmony.Patch(m, prefix: new HarmonyMethod(typeof(MovementFeature), nameof(SpeedLimitPrefix)));
-                        n++;
-                    }
-                if (n == 0) Log.Error("Movement: MovementContext.AddStateSpeedLimit not found");
-            }
-            catch (Exception ex) { Log.ErrorOnce("movement.patch.speedlimit", ex); }
-
-            try
-            {
-                _jumpBoost = AccessTools.FieldRefAccess<JumpPlayerState, float>("_skilledBoost");
-                _stateContext = AccessTools.FieldRefAccess<MovementState, MovementContext>("MovementContext");
-                _prevDirection = AccessTools.FieldRefAccess<MovePlayerState, Vector2>("prevDirection");
-                _moveTime = AccessTools.FieldRefAccess<MovePlayerState, float>("moveTime");
-                var inv = AccessTools.Method(typeof(PhysicalBase), "InvokeWeightRelatedValuesUpdate");
-                if (inv != null) _invokeWeightUpdated = AccessTools.MethodDelegate<Action<PhysicalBase>>(inv);
-                var calc = AccessTools.Method(typeof(PhysicalBase), "CalculateValue");
-                if (calc != null) _calculateValue = AccessTools.MethodDelegate<Func<PhysicalBase, Vector3, float, float>>(calc);
-            }
-            catch (Exception ex) { Log.ErrorOnce("movement.init", ex); }
+            Hooks.Enable(new TotalWeightPatch());
+            Hooks.Enable(new EliteWeightPatch());
+            Hooks.Enable(new InertiaPatch());
+            Hooks.Enable(new SpeedPatch());
+            Hooks.Enable(new TopSpeedPatch());
+            Hooks.Enable(new HighJumpPatch());
+            Hooks.Enable(new ReversePatch());
+            Hooks.Enable(new LandingPatch());
+            Hooks.Enable(new LandingJumpPatch());
+            Hooks.Enable(new FallPatch());
+            Hooks.Enable(new SlowdownPatch());
 
             SilentSteps.On = () => _cfg.SilentSteps && Allowed;
             SilentSteps.Init();
         }
 
-        private static void Patch(Type type, string method, string prefix = null, string postfix = null)
-        {
-            try
-            {
-                var m = AccessTools.Method(type, method);
-                if (m == null) { Log.Error($"Movement: {type.Name}.{method} not found"); return; }
-                Plugin.Harmony.Patch(m,
-                    prefix: prefix != null ? new HarmonyMethod(typeof(MovementFeature), prefix) : null,
-                    postfix: postfix != null ? new HarmonyMethod(typeof(MovementFeature), postfix) : null);
-            }
-            catch (Exception ex) { Log.ErrorOnce("movement.patch." + method, ex); }
-        }
-
-        // Patches
-
-        private static bool IsMe(Player p) => p != null && ReferenceEquals(p, GameState.Local);
+        private static bool Mine(MovementContext mc) => mc != null && Bridge.Same(GameState.Local?.MovementContext, mc);
 
         private static bool NoInertiaFor(MovementState state, out MovementContext mc)
         {
             mc = null;
-            if (!_cfg.NoInertia || _stateContext == null || !Allowed) return false;
-            mc = _stateContext(state);
-            return mc != null && ReferenceEquals(mc, GameState.Local?.MovementContext);
+            if (!_cfg.NoInertia || !Allowed) return false;
+            mc = state.MovementContext;
+            return Mine(mc);
         }
 
-        private static void DirectionPrefix(MovePlayerState __instance)
+        private sealed class ReversePatch : ModulePatch
         {
-            try
+            protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(MovePlayerState), nameof(MovePlayerState.UpdateMovementDirection));
+
+            [PatchPrefix]
+            private static void Prefix(MovePlayerState __instance)
             {
-                if (_moveTime == null || !NoInertiaFor(__instance, out _)) return;
-                _moveTime(__instance) = 0f;
-                Vector2 d = __instance.Direction;
-                if (d.sqrMagnitude > 0f) _prevDirection(__instance) = d;
-            }
-            catch (Exception ex) { Log.ErrorOnce("movement.direction", ex); }
-        }
-
-        private static void LandingPrefix(JumpLandingState __instance, out float __state)
-        {
-            __state = -1f;
-            try { if (NoInertiaFor(__instance, out var mc)) __state = mc.SmoothedCharacterMovementSpeed; }
-            catch { }
-        }
-
-        private static void LandingPostfix(JumpLandingState __instance, float __state)
-        {
-            if (__state < 0f) return;
-            try
-            {
-                var mc = _stateContext(__instance);
-                if (mc.SmoothedCharacterMovementSpeed < __state) mc.SmoothedCharacterMovementSpeed = __state;
-            }
-            catch (Exception ex) { Log.ErrorOnce("movement.landing", ex); }
-        }
-
-        private static void LandingJumpPrefix(MovementState __instance)
-        {
-            try { if (__instance is JumpLandingState && NoInertiaFor(__instance, out var mc)) mc.TryJump(); }
-            catch (Exception ex) { Log.ErrorOnce("movement.landingjump", ex); }
-        }
-
-        private static void WeightPostfix(Physical __instance)
-        {
-            try
-            {
-                var me = GameState.Local;
-                if (me == null || !ReferenceEquals(me.Physical, __instance) || !Allowed) return;
-                bool noWeight = _cfg.NoWeight, noInertia = _cfg.NoInertia;
-                if (!noWeight && !noInertia) return;
-
-                if (noWeight)
+                try
                 {
-                    __instance.Overweight = 0f;
-                    __instance.WalkOverweight = 0f;
-                    __instance.SprintOverweight = 0f;
-                    __instance.WalkSpeedLimit = 1f;
+                    if (!NoInertiaFor(__instance, out _)) return;
+                    __instance.moveTime = 0f;
+                    Vector2 d = __instance.Direction;
+                    if (d.sqrMagnitude > 0f) __instance.prevDirection = d;
                 }
-                float inertia = __instance.Inertia;
-                if (noInertia) inertia = 0f;
-                else if (noWeight && _calculateValue != null) inertia = _calculateValue(__instance, __instance.BaseInertiaLimits, 0f);
-                SetInertia(__instance, inertia);
-                _invokeWeightUpdated?.Invoke(__instance);
+                catch (Exception ex) { Log.ErrorOnce("movement.direction", ex); }
             }
-            catch (Exception ex) { Log.ErrorOnce("movement.weight", ex); }
+        }
+
+        private sealed class LandingPatch : ModulePatch
+        {
+            protected override MethodBase GetTargetMethod() => AccessTools.DeclaredMethod(typeof(JumpLandingState), nameof(JumpLandingState.ManualAnimatorMoveUpdate));
+
+            [PatchPrefix]
+            private static void Prefix(JumpLandingState __instance, out float __state)
+            {
+                __state = -1f;
+                try { if (NoInertiaFor(__instance, out var mc)) __state = mc.SmoothedCharacterMovementSpeed; }
+                catch (Exception ex) { Log.ErrorOnce("movement.landing", ex); }
+            }
+
+            [PatchPostfix]
+            private static void Postfix(JumpLandingState __instance, float __state)
+            {
+                if (__state < 0f) return;
+                try
+                {
+                    var mc = __instance.MovementContext;
+                    if (mc.SmoothedCharacterMovementSpeed < __state) mc.SmoothedCharacterMovementSpeed = __state;
+                }
+                catch (Exception ex) { Log.ErrorOnce("movement.landing", ex); }
+            }
+        }
+
+        private sealed class LandingJumpPatch : ModulePatch
+        {
+            protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(MoveInputTranslator), nameof(MoveInputTranslator.TranslateCommand));
+
+            [PatchPrefix]
+            private static void Prefix(MoveInputTranslator __instance, ECommand command)
+            {
+                if (command != ECommand.Jump || !_cfg.NoInertia || !Allowed) return;
+                try
+                {
+                    var me = __instance._controller;
+                    if (me != null && ReferenceEquals(me, GameState.Local) && me.CurrentManagedState is JumpLandingState) me.MovementContext.TryJump();
+                }
+                catch (Exception ex) { Log.ErrorOnce("movement.landingjump", ex); }
+            }
+        }
+
+        private static bool Weightless(Inventory inventory) =>
+            _cfg.NoWeight && Allowed && Bridge.Same(GameState.Local.InventoryController?.Inventory, inventory);
+
+        private sealed class TotalWeightPatch : ModulePatch
+        {
+            protected override MethodBase GetTargetMethod() => AccessTools.DeclaredMethod(typeof(Inventory), nameof(Inventory.__ctor_b__24_0));
+
+            [PatchPostfix]
+            private static void Postfix(Inventory __instance, ref float __result)
+            {
+                try { if (Weightless(__instance)) __result = 0f; }
+                catch (Exception ex) { Log.ErrorOnce("movement.weight", ex); }
+            }
+        }
+
+        private sealed class EliteWeightPatch : ModulePatch
+        {
+            protected override MethodBase GetTargetMethod() => AccessTools.DeclaredMethod(typeof(Inventory), nameof(Inventory.__ctor_b__24_1));
+
+            [PatchPostfix]
+            private static void Postfix(Inventory __instance, ref float __result)
+            {
+                try { if (Weightless(__instance)) __result = 0f; }
+                catch (Exception ex) { Log.ErrorOnce("movement.weight", ex); }
+            }
+        }
+
+        private static void Weigh(Inventory inventory, bool tell)
+        {
+            if (inventory == null) return;
+            inventory.TotalWeight.SetDirty();
+            inventory.TotalWeightEliteSkill.SetDirty();
+            if (tell) inventory._onWeightUpdated.Invoke();
+        }
+
+        private sealed class InertiaPatch : ModulePatch
+        {
+            protected override MethodBase GetTargetMethod() => AccessTools.DeclaredMethod(typeof(Physical), nameof(Physical.OnWeightUpdated));
+
+            [PatchPostfix]
+            private static void Postfix(Physical __instance)
+            {
+                try
+                {
+                    if (!_cfg.NoInertia || !Allowed || !Bridge.Same(GameState.Local?.Physical, __instance)) return;
+                    SetInertia(__instance, 0f);
+                    __instance.InvokeWeightRelatedValuesUpdate();
+                }
+                catch (Exception ex) { Log.ErrorOnce("movement.inertia", ex); }
+            }
         }
 
         private static void SetInertia(PhysicalBase p, float inertia)
@@ -184,44 +194,100 @@ namespace Bliss.Features.Movement
             p.MoveDiagonalInertia = VectorTools.Evaluate(s.DiagonalTime, inertia);
         }
 
-        private static bool SpeedLimitPrefix(MovementContext __instance)
+        private sealed class SlowdownPatch : ModulePatch
         {
-            try { return !(_cfg.NoSlowdown && Allowed && ReferenceEquals(GameState.Local?.MovementContext, __instance)); }
-            catch { return true; }
+            protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(MovementContext), nameof(MovementContext.AddStateSpeedLimit),
+                new[] { typeof(float), typeof(Player.ESpeedLimit) });
+
+            [PatchPrefix]
+            private static bool Prefix(MovementContext __instance)
+            {
+                try { return !(_cfg.NoSlowdown && Allowed && Mine(__instance)); }
+                catch { return true; }
+            }
         }
 
-        private static void MotionPrefix(MovementContext __instance, ref Vector3 motion)
+        internal static float Faster => _cfg.SpeedHack && _cfg.Method == SpeedMethod.Speed && Allowed ? _cfg.Speed : 1f;
+
+        private sealed class SpeedPatch : ModulePatch
         {
-            try
+            protected override MethodBase GetTargetMethod() => AccessTools.DeclaredMethod(typeof(MovementContext), nameof(MovementContext.ApplyMotion));
+
+            [PatchPrefix]
+            private static void Prefix(MovementContext __instance, ref UnityEngine.Vector3 motion)
             {
-                if (!_cfg.SpeedHack || _cfg.Method != SpeedMethod.Speed || !Allowed || !ReferenceEquals(GameState.Local?.MovementContext, __instance)) return;
-                float k = _cfg.Speed;
-                motion.x *= k;
-                motion.z *= k;
+                try
+                {
+                    float faster = Faster;
+                    if (faster == 1f || !Mine(__instance)) return;
+                    motion.x *= faster;
+                    motion.z *= faster;
+                }
+                catch (Exception ex) { Log.ErrorOnce("movement.speed", ex); }
             }
-            catch { }
         }
 
-        private static void JumpPostfix(JumpPlayerState __instance)
+        private sealed class TopSpeedPatch : ModulePatch
         {
-            try
+            protected override MethodBase GetTargetMethod() => AccessTools.DeclaredMethod(typeof(MovementContext), nameof(MovementContext.DirectApplyMotion));
+
+            [PatchPrefix]
+            private static void Prefix(MovementContext __instance, UnityEngine.Vector3 motion, float deltaTime, out float __state)
             {
-                if (!_cfg.HighJump || !Allowed || _jumpBoost == null) return;
-                if (!ReferenceEquals(GameState.Local?.MovementContext, __instance.MovementContext)) return;
-                _jumpBoost(__instance) *= Mathf.Sqrt(Mathf.Max(1f, _cfg.Jump));
+                __state = -1f;
+                try
+                {
+                    float faster = Faster;
+                    if ((faster == 1f && !(_cfg.HighJump && Allowed)) || !Mine(__instance)) return;
+                    var body = __instance.CharacterController;
+                    float limit = body.SpeedLimit;
+                    if (limit < 0f) return;
+                    __state = limit;
+                    body.SpeedLimit = new Vector2(limit * faster, deltaTime > 0f ? Mathf.Max(0f, motion.y / deltaTime) : 0f).magnitude;
+                }
+                catch (Exception ex) { Log.ErrorOnce("movement.topspeed", ex); }
             }
-            catch { }
+
+            [PatchFinalizer]
+            private static Exception Finalizer(MovementContext __instance, float __state, Exception __exception)
+            {
+                if (__state >= 0f) __instance.CharacterController.SpeedLimit = __state;
+                return __exception;
+            }
         }
 
-        private static bool FallPrefix(EFT.HealthSystem.ActiveHealthController __instance, ref float __result)
+        private sealed class HighJumpPatch : ModulePatch
         {
-            try
+            protected override MethodBase GetTargetMethod() => AccessTools.DeclaredMethod(typeof(JumpPlayerState), nameof(JumpPlayerState.Enter));
+
+            [PatchPostfix]
+            private static void Postfix(JumpPlayerState __instance)
             {
-                if (!_cfg.NoFallDamage || !Allowed || !IsMe(__instance.Player)) return true;
-                __result = 0f;
-                return false;
+                try
+                {
+                    if (!_cfg.HighJump || !Allowed || !Mine(__instance.MovementContext)) return;
+                    __instance._skilledBoost *= Mathf.Sqrt(Mathf.Max(1f, _cfg.Jump));
+                }
+                catch (Exception ex) { Log.ErrorOnce("movement.jump", ex); }
             }
-            catch { return true; }
+        }
+
+        private sealed class FallPatch : ModulePatch
+        {
+            protected override MethodBase GetTargetMethod() =>
+                AccessTools.Method(typeof(EFT.HealthSystem.ActiveHealthController), nameof(EFT.HealthSystem.ActiveHealthController.HandleFall));
+
+            [PatchPrefix]
+            private static bool Prefix(EFT.HealthSystem.ActiveHealthController __instance, ref float __result)
+            {
+                try
+                {
+                    if (!_cfg.NoFallDamage || !Allowed || !ReferenceEquals(__instance.Player, GameState.Local)) return true;
+                    __result = 0f;
+                    return false;
+                }
+                catch { return true; }
+            }
         }
 
         // Teleport
@@ -258,6 +324,7 @@ namespace Bliss.Features.Movement
         // Frame
 
         private Player _player;
+        private Inventory _carried;
         private int _weightState = -1;
         private bool _slowOff;
 
@@ -272,16 +339,27 @@ namespace Bliss.Features.Movement
             Hotkey.Toggle(_cfg.SilentKey, ref _cfg.SilentSteps, "Silent steps");
 
             var me = GameState.InRaid ? GameState.Local : null;
-            if (!ReferenceEquals(me, _player)) { _player = me; _weightState = -1; _slowOff = false; }
-            if (me == null) return;
             bool allowed = Allowed;
 
             try
             {
+                if (!ReferenceEquals(me, _player))
+                {
+                    _player = me;
+                    _weightState = -1;
+                    _slowOff = false;
+                    Weigh(_carried, false);
+                    _carried = null;
+                }
+                if (me == null) return;
+
                 int state = allowed ? (_cfg.NoWeight ? 1 : 0) | (_cfg.NoInertia ? 2 : 0) : 0;
                 if (state != _weightState)
                 {
                     _weightState = state;
+                    var inventory = me.InventoryController?.Inventory;
+                    _carried = (state & 1) != 0 ? inventory : null;
+                    Weigh(inventory, true);
                     me.Physical?.OnWeightUpdated();
                 }
 
@@ -342,7 +420,7 @@ namespace Bliss.Features.Movement
                 ui.Tip("Speed moves you faster, Teleport steps you forward");
                 ui.Enum("Method", ref _cfg.Method);
                 if (_cfg.Method == SpeedMethod.Teleport) ui.Slider("Teleport distance", ref _cfg.TeleportDistance, 1f, 10f, 1, "m");
-                else ui.Slider("Speed", ref _cfg.Speed, 1f, 4f, 1, "x");
+                else ui.Slider("Speed", ref _cfg.Speed, 1f, 6f, 1, "x");
             }
             ui.Tip("Jump higher");
             ui.Toggle("High jump", ref _cfg.HighJump, ref _cfg.JumpKey);
@@ -351,7 +429,7 @@ namespace Bliss.Features.Movement
             ui.Separator();
             ui.Tip("Stamina and breath stay full");
             ui.Toggle("Infinite stamina", ref _cfg.InfiniteStamina);
-            ui.Tip("Carry anything without being overweight");
+            ui.Tip("Everything you carry weighs nothing");
             ui.Toggle("No weight", ref _cfg.NoWeight);
             ui.Tip("Start, stop and turn as if you carried nothing");
             ui.Toggle("No inertia", ref _cfg.NoInertia);

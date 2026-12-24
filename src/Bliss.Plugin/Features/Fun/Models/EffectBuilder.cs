@@ -2,8 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using Bliss.Core;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
+using Bliss.Render;
 using UnityEngine;
 using UnityEngine.Rendering;
 using Curve = UnityEngine.ParticleSystem.MinMaxCurve;
@@ -17,6 +16,7 @@ namespace Bliss.Features.Fun.Models
         public readonly GameObject Root;
         public readonly List<ParticleSystem> Systems = new List<ParticleSystem>();
         public readonly List<Material> Materials = new List<Material>();
+        public readonly List<Texture2D> Textures = new List<Texture2D>();
         private bool _emitting = true;
 
         public EffectInstance(string id)
@@ -52,11 +52,14 @@ namespace Bliss.Features.Fun.Models
         {
             if (Root != null) UnityEngine.Object.Destroy(Root);
             foreach (var m in Materials) if (m != null) UnityEngine.Object.Destroy(m);
+            foreach (var t in Textures) if (t != null) UnityEngine.Object.Destroy(t);
             Materials.Clear();
+            Textures.Clear();
             Systems.Clear();
         }
     }
 
+    // CS2 particles
     internal static class EffectBuilder
     {
         private const float Inch = 0.0254f;
@@ -65,27 +68,12 @@ namespace Bliss.Features.Fun.Models
         private const float MaxBoost = 4f;
         private const float Forever = 100000f;
 
-        private static readonly string[] Sections = { "m_PreEmissionOperators", "m_Emitters", "m_Initializers", "m_Operators", "m_ForceGenerators", "m_Constraints", "m_Renderers" };
         private static readonly HashSet<string> Drawn = new HashSet<string> { "C_OP_RenderSprites", "C_OP_RenderRopes", "C_OP_RenderTrails" };
         private static readonly HashSet<string> Kills = new HashSet<string>
         {
             "C_OP_Decay", "C_OP_FadeAndKill", "C_OP_FadeAndKillForTracers", "C_OP_DecayMaintainCount", "C_OP_DecayClampCount",
             "C_OP_EndCapTimedDecay", "C_OP_LifespanDecay",
         };
-        private static readonly HashSet<string> Known = new HashSet<string>
-        {
-            "C_OP_ContinuousEmitter", "C_OP_InstantaneousEmitter", "C_OP_MaintainEmitter",
-            "C_INIT_InitFloat", "C_INIT_RandomColor", "C_INIT_RandomSequence", "C_INIT_CreateWithinSphereTransform",
-            "C_INIT_CreateWithinSphere", "C_INIT_PositionOffset", "C_INIT_CreateFromParentParticles", "C_INIT_RingWave",
-            "C_INIT_VelocityRandom", "C_INIT_MoveBetweenPoints", "C_INIT_RandomLifeTime", "C_INIT_RandomRadius", "C_INIT_RandomAlpha",
-            "C_INIT_RandomRotation", "C_INIT_RandomRotationSpeed", "C_INIT_RandomYawFlip", "C_INIT_PositionPlaceOnGround",
-            "C_INIT_RandomTrailLength", "C_INIT_InitVec",
-            "C_OP_BasicMovement", "C_OP_FadeAndKill", "C_OP_FadeIn", "C_OP_FadeOut", "C_OP_FadeInSimple", "C_OP_FadeOutSimple",
-            "C_OP_Decay", "C_OP_PositionLock", "C_OP_InterpolateRadius", "C_OP_ColorInterpolate", "C_OP_Spin", "C_OP_SpinUpdate",
-            "C_OP_MovementRotateParticleAroundAxis", "C_OP_AttractToControlPoint", "C_OP_SetToCP",
-            "C_OP_RenderSprites", "C_OP_RenderRopes", "C_OP_RenderTrails",
-        };
-        private static readonly HashSet<string> _logged = new HashSet<string>();
 
         public static EffectInstance Build(ModelPack pack, ModelPack.Effect fx, EffectTextures textures)
         {
@@ -99,8 +87,6 @@ namespace Bliss.Features.Fun.Models
                 b.Inst.Dispose();
                 return null;
             }
-            if (b.Skipped.Count > 0 && _logged.Add(pack.Dir + "|" + fx.Id))
-                Log.Detail($"Model effect {fx.Label}: parts not drawn: {string.Join(", ", b.Skipped)}");
             b.Inst.Start();
             return b.Inst;
         }
@@ -159,7 +145,6 @@ namespace Bliss.Features.Fun.Models
         private sealed class Builder
         {
             public readonly EffectInstance Inst;
-            public readonly SortedSet<string> Skipped = new SortedSet<string>();
             private readonly ModelPack _pack;
             private readonly EffectTextures _tex;
             private readonly Shader _shader;
@@ -183,7 +168,6 @@ namespace Bliss.Features.Fun.Models
                 if (_defs.TryGetValue(name, out var d)) return d;
                 string path = Path.Combine(_pack.EffectsDir, name + ".json");
                 d = File.Exists(path) ? JObject.Parse(File.ReadAllText(path)) : null;
-                if (d == null) Skipped.Add("missing " + name);
                 _defs[name] = d;
                 return d;
             }
@@ -195,12 +179,6 @@ namespace Bliss.Features.Fun.Models
                 {
                     var def = Def(name);
                     if (def == null) return;
-                    foreach (string sec in Sections)
-                        foreach (var o in Arr(def, sec))
-                        {
-                            string c = Cls(o);
-                            if (c.Length > 0 && !Known.Contains(c)) Skipped.Add(c.Replace("C_OP_", "").Replace("C_INIT_", ""));
-                        }
                     var s = Parse(def, from);
                     foreach (var child in Arr(def, "m_Children"))
                     {
@@ -434,7 +412,7 @@ namespace Bliss.Features.Fun.Models
             private Part Describe(JObject r)
             {
                 string cls = Cls(r);
-                var p = new Part { Rope = cls == "C_OP_RenderRopes", Trail = cls == "C_OP_RenderTrails", Key = r.ToString(Formatting.None) };
+                var p = new Part { Rope = cls == "C_OP_RenderRopes", Trail = cls == "C_OP_RenderTrails", Key = r.ToString() };
                 string texture = null, channels = "";
                 if (r["m_vecTexturesInput"] is JArray inputs)
                     foreach (var t in inputs)
@@ -505,20 +483,20 @@ namespace Bliss.Features.Fun.Models
                 Color c0 = Mul(s.ColorMin, tint), c1 = Mul(s.ColorMax, tint);
                 AlphaKeys(s.Ops, Mathf.Min(s.Life.Mid, 30f), out var at, out var av);
                 var lerp = Last(s.Ops, "C_OP_ColorInterpolate");
-                var col = ps.colorOverLifetime;
-                col.enabled = true;
+                Texture2D tones;
                 if (lerp != null)
                 {
                     Color fade = Mul(Rgba(lerp["m_ColorFade"], Color.white), tint);
                     float t0 = Num(lerp, "m_flFadeStartTime", 0f), t1 = Num(lerp, "m_flFadeEndTime", 1f);
                     main.startColor = new Grad(new Color(1f, 1f, 1f, alpha.Min), new Color(1f, 1f, 1f, alpha.Max));
-                    col.color = new Grad(GradientOf(c0, fade, t0, t1, at, av), GradientOf(c1, fade, t0, t1, at, av));
+                    tones = LifeTint.Bake(Tone(c0, fade, t0, t1, at, av), Tone(c1, fade, t0, t1, at, av));
                 }
                 else
                 {
                     main.startColor = new Grad(new Color(c0.r, c0.g, c0.b, alpha.Min), new Color(c1.r, c1.g, c1.b, alpha.Max));
-                    col.color = new Grad(GradientOf(Color.white, Color.white, 0f, 1f, at, av));
+                    tones = LifeTint.Bake(Tone(Color.white, Color.white, 0f, 1f, at, av));
                 }
+                Inst.Textures.Add(tones);
 
                 var em = ps.emission;
                 em.enabled = true;
@@ -526,7 +504,7 @@ namespace Bliss.Features.Fun.Models
                 var bursts = new List<ParticleSystem.Burst>();
                 if (s.Burst >= 1f) bursts.Add(new ParticleSystem.Burst(s.BurstAt, (short)Mathf.Min(s.Burst, MaxAlive)));
                 if (s.Maintain >= 1f) bursts.Add(new ParticleSystem.Burst(0f, (short)Mathf.Min(s.Maintain, MaxAlive)));
-                em.SetBursts(bursts.ToArray());
+                ParticleModules.SetBursts(ps, bursts);
 
                 Shape(ps, s.Spawn);
 
@@ -596,9 +574,10 @@ namespace Bliss.Features.Fun.Models
                 rend.maxParticleSize = 2f;
                 if (part != null)
                 {
-                    Sheet(ps, part, s);
                     rend.renderMode = part.Mode;
-                    rend.material = MaterialFor(name, part, boost);
+                    var mat = MaterialFor(name, part, boost, tones);
+                    Sheet(mat, part, s);
+                    rend.material = mat;
                     if (part.Trail) { rend.velocityScale = Mathf.Max(0f, s.Trail.Mid * part.Stretch); rend.lengthScale = 1f; }
                     if (s.Flip > 0f) rend.flip = new Vector3(s.Flip, 0f, 0f);
                 }
@@ -614,8 +593,9 @@ namespace Bliss.Features.Fun.Models
                     tr.inheritParticleColor = true;
                     tr.dieWithParticles = true;
                     tr.widthOverTrail = new Curve(Mathf.Max(0.01f, ribbon.SizeScale.Mid));
-                    rend.trailMaterial = MaterialFor(name + ".rope", ribbon, part == null ? boost : ribbon.Boost);
+                    rend.trailMaterial = MaterialFor(name + ".rope", ribbon, part == null ? boost : ribbon.Boost, tones);
                 }
+                LifeTint.Streams(rend, ribbon != null);
                 Inst.Systems.Add(ps);
             }
 
@@ -654,27 +634,15 @@ namespace Bliss.Features.Fun.Models
                 }
             }
 
-            private static void Sheet(ParticleSystem ps, Part part, Sys s)
+            private static void Sheet(Material m, Part part, Sys s)
             {
                 var tex = part.Tex;
                 if (tex.Cols <= 1 && tex.Rows <= 1) return;
-                var ts = ps.textureSheetAnimation;
-                ts.enabled = true;
-                ts.mode = ParticleSystemAnimationMode.Grid;
-                ts.numTilesX = tex.Cols;
-                ts.numTilesY = tex.Rows;
-                ts.animation = ParticleSystemAnimationType.SingleRow;
-                if (s.SeqMax > s.SeqMin && tex.Rows > 1) ts.rowMode = ParticleSystemAnimationRowMode.Random;
-                else
-                {
-                    ts.rowMode = ParticleSystemAnimationRowMode.Custom;
-                    ts.rowIndex = Mathf.Clamp(s.SeqMin, 0, tex.Rows - 1);
-                }
-                ts.frameOverTime = part.Animate && tex.Cols > 1 ? new Curve(1f, AnimationCurve.Linear(0f, 0f, 1f, 0.999f)) : new Curve(0f);
-                ts.cycleCount = 1;
+                float row = s.SeqMax > s.SeqMin && tex.Rows > 1 ? -1f : Mathf.Clamp(s.SeqMin, 0, tex.Rows - 1);
+                m.SetVector("_Sheet", new Vector4(tex.Cols, tex.Rows, row, part.Animate && tex.Cols > 1 ? 1f : 0f));
             }
 
-            private Material MaterialFor(string name, Part p, float boost)
+            private Material MaterialFor(string name, Part p, float boost, Texture2D tones)
             {
                 var m = new Material(_shader) { name = "Bliss.Fx." + name, hideFlags = HideFlags.DontSave };
                 m.mainTexture = p.Tex.Texture;
@@ -682,10 +650,13 @@ namespace Bliss.Features.Fun.Models
                 m.SetFloat("_AddSelf", p.Additive);
                 m.SetFloat("_AlphaFromRgb", p.AlphaFromRgb);
                 m.SetFloat("_RgbFromAlpha", p.RgbFromAlpha);
+                LifeTint.Use(m, tones);
                 Inst.Materials.Add(m);
                 return m;
             }
         }
+
+        // Curves over life
 
         private static void AlphaKeys(List<JObject> ops, float life, out float[] at, out float[] av)
         {
@@ -796,16 +767,18 @@ namespace Bliss.Features.Fun.Models
             return Mathf.Pow(Mathf.Clamp01(x), Mathf.Log(b) / Mathf.Log(0.5f));
         }
 
-        private static UnityEngine.Gradient GradientOf(Color from, Color to, float t0, float t1, float[] at, float[] av)
+        private static Func<float, Color> Tone(Color from, Color to, float t0, float t1, float[] at, float[] av)
         {
-            var g = new UnityEngine.Gradient();
-            var ck = t1 > t0 + 0.001f
-                ? new[] { new GradientColorKey(from, Mathf.Clamp01(t0)), new GradientColorKey(to, Mathf.Clamp01(t1)) }
-                : new[] { new GradientColorKey(to, 0f), new GradientColorKey(to, 1f) };
-            var ak = new GradientAlphaKey[at.Length];
-            for (int i = 0; i < at.Length; i++) ak[i] = new GradientAlphaKey(av[i], at[i]);
-            g.SetKeys(ck, ak);
-            return g;
+            t0 = Mathf.Clamp01(t0);
+            t1 = Mathf.Clamp01(t1);
+            return t =>
+            {
+                Color c = t1 > t0 + 0.001f ? Color.Lerp(from, to, Mathf.InverseLerp(t0, t1, t)) : to;
+                int i = 0;
+                while (i < at.Length - 2 && t > at[i + 1]) i++;
+                c.a = Mathf.Lerp(av[i], av[i + 1], Mathf.InverseLerp(at[i], at[i + 1], t));
+                return c;
+            };
         }
 
         private static bool AgeCurve(JToken t, out AnimationCurve curve, out float period, out float peak, out float avg)
@@ -835,7 +808,7 @@ namespace Bliss.Features.Fun.Models
             return true;
         }
 
-        // Json helpers
+        // JSON helpers
 
         private static readonly JArray Empty = new JArray();
 

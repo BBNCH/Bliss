@@ -1,19 +1,22 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Reflection;
 using Bliss.Core;
 using Bliss.Game;
 using Bliss.Menu;
+using Diz.LanguageExtensions;
 using EFT;
 using EFT.Interactive;
 using EFT.InventoryLogic;
+using EFT.UI;
 using HarmonyLib;
+using SPTushonka.Reflection.Patching;
 using UnityEngine;
+using CheckMagazineProcess = EFT.Player.PlayerInventoryController.CheckMagazineProcess;
 
 namespace Bliss.Features.Loot
 {
-    [Phase(9)]
+    [Order(340)]
     public sealed class InventoryToolsFeature : Feature
     {
         public sealed class Config
@@ -33,109 +36,95 @@ namespace Bliss.Features.Loot
 
         private static bool Allowed => GameState.InRaid && GameState.CombatAllowed;
 
-        private static FieldInfo _swItem, _swContext;
-        private static PropertyInfo _swExamined;
-
         public override void Init()
         {
-            int n = 0;
-            var pic = AccessTools.Inner(typeof(Player), "PlayerInventoryController");
-            var proc = pic == null ? null : AccessTools.Inner(pic, "CheckMagazineProcess");
-            var ctor = proc == null ? null : AccessTools.DeclaredConstructor(proc, new[] { typeof(EFT.InventoryLogic.Magazine), typeof(float), typeof(Comfort.Common.Callback) });
-            if (ctor == null && proc != null) ctor = proc.GetConstructors(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic).FirstOrDefault(c => c.GetParameters().Length == 3);
-            n += Patch(ctor, "CheckMagazineProcess(...)", prefix: nameof(MagCheckPrefix));
-
-            n += Patch(AccessTools.DeclaredMethod(typeof(SlotItemAddress), "IsSpecialSlotAddress"), "SlotItemAddress.IsSpecialSlotAddress",
-                postfix: nameof(SpecialSlotPostfix));
-            n += Patch(AccessTools.DeclaredMethod(typeof(InventoryController), "IsAllowedToSeeSlot"), "InventoryController.IsAllowedToSeeSlot",
-                postfix: nameof(SeeSlotPostfix));
-            n += Patch(AccessTools.DeclaredMethod(typeof(ItemManipulator), "DestroyOverLimitAndChangeLimits"), "ItemManipulator.DestroyOverLimitAndChangeLimits",
-                prefix: nameof(DiscardLimitPrefix));
-
-            var sw = AccessTools.TypeByName("EFT.UI.ItemContextInteractionsSwitcher");
-            if (sw != null)
-            {
-                _swItem = AccessTools.Field(sw, "_item");
-                _swContext = AccessTools.Field(sw, "_itemContext");
-                _swExamined = AccessTools.Property(sw, "Examined");
-                n += Patch(AccessTools.DeclaredMethod(sw, "IsActive", new[] { typeof(EItemInfoButton) }), "ItemContextInteractionsSwitcher.IsActive",
-                    postfix: nameof(IsActivePostfix));
-            }
-            else Log.Error("Inventory tools: ItemContextInteractionsSwitcher not found; discard from stash off");
-            Log.Detail($"Inventory tools: {n} methods patched");
-        }
-
-        private static int Patch(MethodBase m, string name, string prefix = null, string postfix = null)
-        {
-            if (m == null) { Log.Error($"Inventory tools: {name} not found"); return 0; }
-            try
-            {
-                Plugin.Harmony.Patch(m,
-                    prefix: prefix == null ? null : new HarmonyMethod(typeof(InventoryToolsFeature), prefix),
-                    postfix: postfix == null ? null : new HarmonyMethod(typeof(InventoryToolsFeature), postfix));
-                return 1;
-            }
-            catch (Exception ex) { Log.ErrorOnce("invtools.patch." + name, ex); return 0; }
+            Hooks.Enable(new MagazinePatch());
+            Hooks.Enable(new SpecialSlotPatch());
+            Hooks.Enable(new ShowSlotPatch());
+            Hooks.Enable(new DiscardLimitPatch());
+            Hooks.Enable(new StashDiscardPatch());
         }
 
         // Patches
 
-        private static void MagCheckPrefix(ref float duration)
+        private sealed class MagazinePatch : ModulePatch
         {
-            try { if (_cfg.QuickMagCheck && Allowed && duration > 0.05f) duration = 0.05f; }
-            catch { }
-        }
+            protected override MethodBase GetTargetMethod() => AccessTools.DeclaredConstructor(typeof(CheckMagazineProcess),
+                new[] { typeof(EFT.InventoryLogic.Magazine), typeof(float), typeof(Comfort.Common.Callback) });
 
-        private static void SpecialSlotPostfix(SlotItemAddress __instance, ref bool __result)
-        {
-            try
+            [PatchPrefix]
+            private static void Prefix(ref float duration)
             {
-                if (!__result || !_cfg.ThrowDogtag || !Allowed) return;
-                var slot = __instance.Slot;
-                if (slot == null || slot.ID != "Dogtag") return;
-                var eq = GameState.Local?.Profile?.Inventory?.Equipment;
-                if (eq != null && ReferenceEquals(slot.ParentItem, eq)) __result = false;
+                if (_cfg.QuickMagCheck && Allowed && duration > 0.05f) duration = 0.05f;
             }
-            catch (Exception ex) { Log.ErrorOnce("invtools.dogtag", ex); }
         }
 
-        private static void SeeSlotPostfix(Slot slot, EquipmentSlot slotName, ref bool __result)
+        private static bool MyDogtag(Slot slot) => _cfg.ThrowDogtag && Allowed && slot != null && slot.ID == "Dogtag" &&
+            Bridge.Same(slot.ParentItem, GameState.Local?.Profile?.Inventory?.Equipment);
+
+        private sealed class SpecialSlotPatch : ModulePatch
         {
-            try
+            protected override MethodBase GetTargetMethod() => AccessTools.DeclaredMethod(typeof(SlotItemAddress), nameof(SlotItemAddress.IsSpecialSlotAddress));
+
+            [PatchPostfix]
+            private static void Postfix(SlotItemAddress __instance, ref bool __result)
             {
-                if (__result || slotName != EquipmentSlot.Dogtag || !_cfg.ThrowDogtag || !Allowed || slot == null || slot.Deleted) return;
-                var eq = GameState.Local?.Profile?.Inventory?.Equipment;
-                if (eq != null && ReferenceEquals(slot.ParentItem, eq)) __result = true;
+                if (!__result || !_cfg.ThrowDogtag) return;
+                try { if (MyDogtag(__instance.Slot)) __result = false; }
+                catch (Exception ex) { Log.ErrorOnce("invtools.dogtag", ex); }
             }
-            catch (Exception ex) { Log.ErrorOnce("invtools.seeslot", ex); }
         }
 
-        private static bool DiscardLimitPrefix(Item item, ref Diz.LanguageExtensions.OperationResult<IDestroyResult> __result)
+        private sealed class ShowSlotPatch : ModulePatch
         {
-            try
+            protected override MethodBase GetTargetMethod() => AccessTools.DeclaredMethod(typeof(InventoryController), nameof(InventoryController.IsAllowedToSeeSlot));
+
+            [PatchPostfix]
+            private static void Postfix(Slot slot, EquipmentSlot slotName, ref bool __result)
             {
-                if (!_cfg.ThrowDogtag || !Allowed || item == null) return true;
-                var me = GameState.Local;
-                if (me == null || !ReferenceEquals(item.Owner, me.InventoryController)) return true;
-                if (!item.TryGetItemComponent(out DogtagComponent _)) return true;
-                __result = new IgnoreDiscardLimitsResult();
-                return false;
+                if (__result || slotName != EquipmentSlot.Dogtag || !_cfg.ThrowDogtag) return;
+                try { if (MyDogtag(slot) && !slot.Deleted) __result = true; }
+                catch (Exception ex) { Log.ErrorOnce("invtools.seeslot", ex); }
             }
-            catch (Exception ex) { Log.ErrorOnce("invtools.discardlimit", ex); return true; }
         }
 
-        private static void IsActivePostfix(object __instance, EItemInfoButton button, ref bool __result)
+        // Past the discard limit
+        private sealed class DiscardLimitPatch : ModulePatch
         {
-            try
+            protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(ItemManipulator), nameof(ItemManipulator.DestroyOverLimitAndChangeLimits));
+
+            [PatchPrefix]
+            private static bool Prefix(Item item, ref OperationResult<IDestroyResult> __result)
+            {
+                try
+                {
+                    if (!_cfg.ThrowDogtag || !Allowed || item == null) return true;
+                    if (!Bridge.Same(item.Owner, GameState.Local?.InventoryController)) return true;
+                    if (!item.TryGetItemComponent(out DogtagComponent _)) return true;
+                    __result = new OperationResult<IDestroyResult>(new IDestroyResult.Il2CppProxy(new IgnoreDiscardLimitsResult().Pointer));
+                    return false;
+                }
+                catch (Exception ex) { Log.ErrorOnce("invtools.discardlimit", ex); return true; }
+            }
+        }
+
+        private sealed class StashDiscardPatch : ModulePatch
+        {
+            protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(ItemContextInteractionsSwitcher), nameof(ItemContextInteractionsSwitcher.IsActive));
+
+            [PatchPostfix]
+            private static void Postfix(ItemContextInteractionsSwitcher __instance, EItemInfoButton button, ref bool __result)
             {
                 if (__result || button != EItemInfoButton.Discard || !_cfg.StashDiscard || GameState.InRaid) return;
-                if (!(_swItem.GetValue(__instance) is Item item) || item.IsUnremovable) return;
-                if (!item.ItemInteractionButtons.Contains(EItemInfoButton.Discard)) return;
-                if (_swExamined != null && !(bool)_swExamined.GetValue(__instance)) return;
-                if (_swContext?.GetValue(__instance) is ItemContext ctx && !ctx.Searched) return;
-                __result = true;
+                try
+                {
+                    var item = __instance._item;
+                    if (item == null || item.IsUnremovable || !__instance.Examined || __instance._itemContext?.Searched == false) return;
+                    foreach (var b in item.ItemInteractionButtons)
+                        if (b == EItemInfoButton.Discard) { __result = true; return; }
+                }
+                catch (Exception ex) { Log.ErrorOnce("invtools.discard", ex); }
             }
-            catch (Exception ex) { Log.ErrorOnce("invtools.discard", ex); }
         }
 
         // Quick container opening
@@ -169,6 +158,9 @@ namespace Bliss.Features.Loot
                 catch (Exception ex) { Log.ErrorOnce("invtools.speedup", ex); Restore(); }
             }
             else if (!want && _body != null) Restore();
+
+            if (want && me.MovementContext.CurrentState is DoorInteractState opening)
+                opening._enterTime -= Time.unscaledDeltaTime * (_cfg.OpenSpeed - 1f);
         }
 
         private void Restore()

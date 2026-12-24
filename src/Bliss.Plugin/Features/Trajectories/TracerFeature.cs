@@ -8,7 +8,7 @@ using UnityEngine;
 
 namespace Bliss.Features.Trajectories
 {
-    [Phase(5)]
+    [Order(100)]
     public sealed class TracerFeature : Feature
     {
         public enum Whose { Mine, Everyone }

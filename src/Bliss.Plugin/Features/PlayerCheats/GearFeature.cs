@@ -9,11 +9,13 @@ using EFT.HealthSystem;
 using EFT.Interactive;
 using EFT.InventoryLogic;
 using HarmonyLib;
+using SPTushonka.Reflection.Patching;
 using UnityEngine;
+using MedEffect = EFT.HealthSystem.ActiveHealthController.MedEffect;
 
 namespace Bliss.Features.PlayerCheats
 {
-    [Phase(9)]
+    [Order(330)]
     public sealed class GearFeature : Feature
     {
         public sealed class Config
@@ -21,6 +23,7 @@ namespace Bliss.Features.PlayerCheats
             public bool InfiniteUses;
             public KeyCode InfiniteUsesKey = KeyCode.None;
             public bool InfiniteKeys = true;
+            // For old profiles
             public bool RestoreMax;
             public KeyCode RepairKey = KeyCode.None;
         }
@@ -34,10 +37,8 @@ namespace Bliss.Features.PlayerCheats
         private static bool Allowed => GameState.InRaid && GameState.CombatAllowed;
         private static bool Uses => _cfg.InfiniteUses && Allowed;
 
-        private static FieldInfo _effHealth, _effMedKit, _effFood;
-
         private struct Saved { public MedKitComponent Med; public float MedValue; public FoodDrinkComponent Food; public float FoodValue; }
-        private static readonly Dictionary<object, Saved> _saved = new Dictionary<object, Saved>();
+        private static readonly Dictionary<IntPtr, Saved> _saved = new Dictionary<IntPtr, Saved>();
         private static int _inResidue;
         private static int _keyDepth;
         private static KeyComponent _key;
@@ -45,130 +46,123 @@ namespace Bliss.Features.PlayerCheats
 
         public override void Init()
         {
-            int n = 0;
-            var med = AccessTools.Inner(typeof(ActiveHealthController), "MedEffect");
-            var eff = AccessTools.Inner(typeof(ActiveHealthController), "Effect");
-            if (med == null || eff == null) Log.Error("Gear: ActiveHealthController.MedEffect not found; infinite item uses off");
-            else
+            Hooks.Enable(new UsePatch("Added"));
+            Hooks.Enable(new UsePatch("Started"));
+            Hooks.Enable(new UsedPatch());
+            Hooks.Enable(new KeepItemPatch());
+            Hooks.Enable(new KeyPatch(typeof(WorldInteractiveObject)));
+            Hooks.Enable(new KeyPatch(typeof(KeycardDoor)));
+        }
+
+        // Meds and food
+
+        private static bool Mine(MedEffect effect) => ReferenceEquals(effect.HealthController?.Player, GameState.Local);
+
+        private static void Remember(MedEffect effect)
+        {
+            if (!Uses || _saved.ContainsKey(effect.Pointer) || !Mine(effect)) return;
+            var s = new Saved { Med = effect._medKit, Food = effect._foodDrink };
+            if (s.Med != null) s.MedValue = s.Med.HpResource;
+            if (s.Food != null) s.FoodValue = s.Food.HpPercent;
+            if (_saved.Count > 64) _saved.Clear();
+            _saved[effect.Pointer] = s;
+        }
+
+        private sealed class UsePatch : ModulePatch
+        {
+            private readonly string _name;
+            public UsePatch(string name) : base("UsePatch " + name) => _name = name;
+            protected override MethodBase GetTargetMethod() => AccessTools.DeclaredMethod(typeof(MedEffect), _name);
+
+            [PatchPostfix]
+            private static void Postfix(MedEffect __instance)
             {
-                _effHealth = AccessTools.Field(eff, "_healthController");
-                _effMedKit = AccessTools.Field(med, "_medKit");
-                _effFood = AccessTools.Field(med, "_foodDrink");
-                if (_effHealth == null || _effMedKit == null || _effFood == null)
-                    Log.Error("Gear: MedEffect fields not found; infinite item uses off");
-                else
+                try { Remember(__instance); }
+                catch (Exception ex) { Log.ErrorOnce("gear.remember", ex); }
+            }
+        }
+
+        private sealed class UsedPatch : ModulePatch
+        {
+            protected override MethodBase GetTargetMethod() => AccessTools.DeclaredMethod(typeof(MedEffect), nameof(MedEffect.Residue));
+
+            [PatchPrefix]
+            private static void Prefix(MedEffect __instance, out bool __state)
+            {
+                __state = false;
+                try
                 {
-                    n += Patch(med, "Added", prefix: nameof(RememberPrefix));
-                    n += Patch(med, "Started", prefix: nameof(RememberPrefix));
-                    n += Patch(med, "Residue", prefix: nameof(ResiduePrefix), finalizer: nameof(ResidueFinalizer));
-                    n += Patch(typeof(MedEffectHelper), "RemoveItem", prefix: nameof(RemoveItemPrefix));
+                    if (!Uses || !Mine(__instance)) return;
+                    Remember(__instance);
+                    __state = true;
+                    _inResidue++;
                 }
+                catch (Exception ex) { Log.ErrorOnce("gear.residue", ex); }
             }
-            n += Patch(typeof(WorldInteractiveObject), "UnlockOperation", prefix: nameof(UnlockPrefix), finalizer: nameof(UnlockFinalizer));
-            n += Patch(typeof(KeycardDoor), "UnlockOperation", prefix: nameof(UnlockPrefix), finalizer: nameof(UnlockFinalizer));
-            Log.Detail($"Gear: {n} methods patched");
-        }
 
-        private static int Patch(Type type, string name, string prefix = null, string finalizer = null)
-        {
-            try
+            [PatchFinalizer]
+            private static Exception Finalizer(MedEffect __instance, bool __state, Exception __exception)
             {
-                var m = AccessTools.DeclaredMethod(type, name);
-                if (m == null) { Log.Error($"Gear: {type.Name}.{name} not found"); return 0; }
-                Plugin.Harmony.Patch(m,
-                    prefix: prefix == null ? null : new HarmonyMethod(typeof(GearFeature), prefix),
-                    finalizer: finalizer == null ? null : new HarmonyMethod(typeof(GearFeature), finalizer));
-                return 1;
-            }
-            catch (Exception ex) { Log.ErrorOnce("gear.patch." + name, ex); return 0; }
-        }
-
-        // Meds food drinks stims
-
-        private static bool Mine(object effect) =>
-            _effHealth.GetValue(effect) is ActiveHealthController hc && ReferenceEquals(hc.Player, GameState.Local);
-
-        private static void RememberPrefix(object __instance)
-        {
-            try
-            {
-                if (!Uses || _saved.ContainsKey(__instance) || !Mine(__instance)) return;
-                var s = new Saved
+                if (!__state) return __exception;
+                _inResidue--;
+                try
                 {
-                    Med = _effMedKit.GetValue(__instance) as MedKitComponent,
-                    Food = _effFood.GetValue(__instance) as FoodDrinkComponent,
-                };
-                if (s.Med != null) s.MedValue = s.Med.HpResource;
-                if (s.Food != null) s.FoodValue = s.Food.HpPercent;
-                _saved[__instance] = s;
-                if (_saved.Count > 64) _saved.Clear();
-            }
-            catch (Exception ex) { Log.ErrorOnce("gear.remember", ex); }
-        }
-
-        private static void ResiduePrefix(object __instance, out bool __state)
-        {
-            __state = false;
-            try
-            {
-                if (!Uses || !Mine(__instance)) return;
-                if (!_saved.ContainsKey(__instance)) RememberPrefix(__instance);
-                __state = true;
-                _inResidue++;
-            }
-            catch (Exception ex) { Log.ErrorOnce("gear.residue", ex); }
-        }
-
-        private static Exception ResidueFinalizer(object __instance, bool __state, Exception __exception)
-        {
-            if (!__state) return __exception;
-            _inResidue--;
-            try
-            {
-                if (_saved.TryGetValue(__instance, out var s))
-                {
-                    _saved.Remove(__instance);
+                    if (!_saved.Remove(__instance.Pointer, out var s)) return __exception;
                     if (s.Med != null) { s.Med.HpResource = s.MedValue; s.Med.Item.RaiseRefreshEvent(false, false); }
                     if (s.Food != null) { s.Food.HpPercent = s.FoodValue; s.Food.Item.RaiseRefreshEvent(false, false); }
                 }
+                catch (Exception ex) { Log.ErrorOnce("gear.restore", ex); }
+                return __exception;
             }
-            catch (Exception ex) { Log.ErrorOnce("gear.restore", ex); }
-            return __exception;
         }
 
-        private static bool RemoveItemPrefix(ref bool __result)
+        private sealed class KeepItemPatch : ModulePatch
         {
-            if (_inResidue <= 0) return true;
-            __result = false;
-            return false;
+            protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(MedEffectHelper), nameof(MedEffectHelper.RemoveItem));
+
+            [PatchPrefix]
+            private static bool Prefix(ref bool __result)
+            {
+                if (_inResidue <= 0) return true;
+                __result = false;
+                return false;
+            }
         }
 
         // Keys and keycards
 
-        private static void UnlockPrefix(KeyComponent key, Player player, out bool __state)
+        private sealed class KeyPatch : ModulePatch
         {
-            __state = false;
-            try
-            {
-                if (_keyDepth++ > 0) return;
-                if (!Uses || !_cfg.InfiniteKeys || key == null || !ReferenceEquals(player, GameState.Local)) return;
-                _key = key; _keyCount = key.NumberOfUsages;
-                key.NumberOfUsages = _keyCount - 1;
-                __state = true;
-            }
-            catch (Exception ex) { Log.ErrorOnce("gear.key", ex); }
-        }
+            private readonly Type _door;
+            public KeyPatch(Type door) : base("KeyPatch " + door.Name) => _door = door;
+            protected override MethodBase GetTargetMethod() => AccessTools.DeclaredMethod(_door, "UnlockOperation");
 
-        private static Exception UnlockFinalizer(bool __state, Exception __exception)
-        {
-            _keyDepth--;
-            if (__state && _key != null)
+            [PatchPrefix]
+            private static void Prefix(KeyComponent key, Player player, out bool __state)
             {
+                __state = false;
+                try
+                {
+                    if (_keyDepth++ > 0) return;
+                    if (!Uses || !_cfg.InfiniteKeys || key == null || !ReferenceEquals(player, GameState.Local)) return;
+                    _key = key;
+                    _keyCount = key.NumberOfUsages;
+                    key.NumberOfUsages = _keyCount - 1;
+                    __state = true;
+                }
+                catch (Exception ex) { Log.ErrorOnce("gear.key", ex); }
+            }
+
+            [PatchFinalizer]
+            private static Exception Finalizer(bool __state, Exception __exception)
+            {
+                _keyDepth--;
+                if (!__state || _key == null) return __exception;
                 try { _key.NumberOfUsages = _keyCount; _key.Item.RaiseRefreshEvent(false, false); }
                 catch (Exception ex) { Log.ErrorOnce("gear.keyrestore", ex); }
                 _key = null;
+                return __exception;
             }
-            return __exception;
         }
 
         // Repair
@@ -186,7 +180,6 @@ namespace Bliss.Features.PlayerCheats
             }
             catch (Exception ex) { Log.ErrorOnce("gear.repair", ex); }
             MenuSystem.Toast(items == 0 ? "Gear already at full durability" : $"Repaired {items} item{(items == 1 ? "" : "s")}");
-            Log.Detail($"Gear: repaired {items} items");
         }
 
         private static void RepairIn(Item item, HashSet<Item> seen, ref int count, int depth)
@@ -214,6 +207,7 @@ namespace Bliss.Features.PlayerCheats
             Hotkey.Toggle(_cfg.InfiniteUsesKey, ref _cfg.InfiniteUses, "Infinite item uses");
             if (Hotkey.Down(_cfg.RepairKey)) Repair();
             if (!GameState.InRaid && _saved.Count > 0) _saved.Clear();
+            _inResidue = _keyDepth = 0;
         }
 
         public override void ListActive(List<string> into)

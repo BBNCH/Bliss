@@ -21,7 +21,7 @@ namespace Bliss.Menu
             public Rect Rect;
         }
 
-        internal static readonly string[] KnownCards = { "General", "Aim", "Rage", "Weapon", "Combat", "Visuals", "HUD", "Grenade", "World", "Quests", "Loot", "Movement", "Player", "Camera", "Fun", "Menu" };
+        internal static readonly string[] KnownCards = { "General", "Aim", "Rage", "Weapon", "Combat", "Visuals", "HUD", "Grenade", "World", "Quests", "Loot", "Movement", "Player", "Camera", "Fun", "Unlocks", "Menu" };
         private static readonly Dictionary<string, string> RenamedSections = new Dictionary<string, string> { { "Trajectories", "Grenade" } };
         private static readonly string[] DefaultSlots = { "General", "Movement", "Camera", "Configuration" };
         public const string ConfigurationCard = "Configuration";
@@ -91,7 +91,7 @@ namespace Bliss.Menu
         private static void SaveNow()
         {
             _dirty = false;
-            try { Profiles.Save(); }
+            try { Profiles.AutoSave(); }
             catch (System.Exception ex) { Log.ErrorOnce("menu.save", ex); }
         }
 
@@ -233,6 +233,7 @@ namespace Bliss.Menu
         private static void SyncSlots()
         {
             var slots = _cfg.Slots ?? (_cfg.Slots = new List<string>());
+            // Renamed sections
             for (int i = 0; i < slots.Count; i++)
                 if (slots[i] != null && RenamedSections.TryGetValue(slots[i], out var renamed)) { slots[i] = renamed; MarkDirty(); }
             if (slots.Count != SlotCount || slots.Distinct().Count() != slots.Count || slots.Any(string.IsNullOrEmpty))
@@ -429,10 +430,12 @@ namespace Bliss.Menu
         private static bool _toastError;
         private static float _toastAt = -100f;
         private const float ToastHold = 1.8f;
+        private static float _toastHold = ToastHold;
 
-        public static void Toast(string text, bool error = false)
+        public static void Toast(string text, bool error = false, float hold = ToastHold)
         {
             _toast = text;
+            _toastHold = hold;
             _toastError = error;
             _toastAt = Time.unscaledTime;
         }
@@ -442,9 +445,9 @@ namespace Bliss.Menu
             if (_toast == null) return;
             float age = Time.unscaledTime - _toastAt;
             float inDur = Mathf.Max(AnimDuration, 0.001f), outDur = Mathf.Max(AnimDuration * 1.4f, 0.001f);
-            if (age > inDur + ToastHold + outDur) { _toast = null; return; }
+            if (age > inDur + _toastHold + outDur) { _toast = null; return; }
 
-            float a = age < inDur ? EaseOut(age / inDur) : age > inDur + ToastHold ? 1f - EaseOut((age - inDur - ToastHold) / outDur) : 1f;
+            float a = age < inDur ? EaseOut(age / inDur) : age > inDur + _toastHold ? 1f - EaseOut((age - inDur - _toastHold) / outDur) : 1f;
             float rise = age < inDur ? 8f * (1f - EaseOut(age / inDur)) : 0f;
             float pop = age < inDur ? 1f + 0.06f * Mathf.Sin(Mathf.Clamp01(age / inDur) * Mathf.PI) : 1f;
 
@@ -486,6 +489,7 @@ namespace Bliss.Menu
                 case "World": return Icons.Map;
                 case "Quests": return Icons.Scroll;
                 case "Fun": return Icons.Confetti;
+                case "Unlocks": return Icons.Lock;
                 case "Rage": return Icons.Fire;
                 case SearchSection: return Icons.MagnifyingGlass;
                 case "Menu": return Icons.PaintBrush;

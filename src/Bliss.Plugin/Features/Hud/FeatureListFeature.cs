@@ -9,7 +9,7 @@ using UnityEngine;
 
 namespace Bliss.Features.Hud
 {
-    [Phase(7)]
+    [Order(130)]
     public sealed class FeatureListFeature : Feature
     {
         public enum Detail { Short, Full }
@@ -36,6 +36,7 @@ namespace Bliss.Features.Hud
             ("fullbright", "world mods"), ("time ", "atmosphere"), ("weather", "atmosphere"),
             ("winter", "atmosphere"), ("particles", "atmosphere"), ("screen filter", "atmosphere"), ("sky colors", "atmosphere"), ("fog color", "atmosphere"), ("unlock doors", "world mods"),
             ("auto open doors", "world mods"), ("unmount stationary", "world mods"), ("anti-afk", "world mods"),
+            ("claymores", "hazards"), ("minefields", "hazards"), ("border snipers", "hazards"), ("tripwires", "hazards"),
             ("aspect ", "view"), ("silent loot", "loot mods"), ("corpse chams", "chams"),
             ("stash discard", "loot mods"), ("quick mag check", "loot mods"), ("quick open", "loot mods"), ("throwable dogtag", "loot mods"),
             ("thermal vision", "vision"), ("night vision", "vision"), ("no visor", "vision"), ("no effects", "vision"),

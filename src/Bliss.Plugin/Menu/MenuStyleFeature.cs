@@ -1,10 +1,9 @@
 using System;
 using Bliss.Core;
-using UnityEngine;
 
 namespace Bliss.Menu
 {
-    [Phase(2)]
+    [Order(20)]
     public sealed class MenuStyleFeature : Feature
     {
         public override string Id => "menustyle";

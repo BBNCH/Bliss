@@ -7,7 +7,7 @@ using UnityEngine;
 
 namespace Bliss.Features.Cameras
 {
-    [Phase(8)]
+    [Order(240)]
     public sealed class AspectFeature : Feature
     {
         public sealed class Config

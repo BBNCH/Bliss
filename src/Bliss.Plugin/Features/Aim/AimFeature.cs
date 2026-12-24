@@ -6,13 +6,15 @@ using Bliss.Game;
 using Bliss.Menu;
 using Bliss.Render;
 using EFT;
+using System.Reflection;
 using HarmonyLib;
+using SPTushonka.Reflection.Patching;
 using UnityEngine;
 using Z = EBodyPartColliderType;
 
 namespace Bliss.Features.Aim
 {
-    [Phase(4)]
+    [Order(70)]
     public sealed class AimFeature : Feature
     {
         public enum AimBone { Head, Neck, Chest, Stomach, Pelvis, Nearest }
@@ -104,31 +106,17 @@ namespace Bliss.Features.Aim
 
         private bool AnyAim => _cfg.Aimbot != Mode.Off || _cfg.SilentAim;
 
+        // Setup
+
         public override void Init()
         {
             Ballistics.Install();
             SpiritHits.Install();
-            Patch(typeof(EFT.Ballistics.BallisticsCalculator), "CreateShot", nameof(CreateShotPrefix));
-            try
-            {
-                var ignored = AccessTools.Method(typeof(EFT.Ballistics.Shot), "IsHitIgnored",
-                    new[] { typeof(EFT.IObserverToPlayerBridge), typeof(RaycastHit), typeof(bool) });
-                if (ignored == null) Log.Error("Aim: Shot.IsHitIgnored not found");
-                else Plugin.Harmony.Patch(ignored, postfix: new HarmonyMethod(typeof(AimFeature), nameof(OwnCapsulePostfix)));
-            }
-            catch (Exception ex) { Log.ErrorOnce("aim.patch.ignored", ex); }
+            Hooks.Enable(new ShotPatch());
+            Hooks.Enable(new OwnBodyPatch());
         }
 
-        private static void Patch(Type type, string method, string prefix)
-        {
-            try
-            {
-                var target = AccessTools.Method(type, method);
-                if (target == null) { Log.Error($"Aim: {type.Name}.{method} not found"); return; }
-                Plugin.Harmony.Patch(target, prefix: new HarmonyMethod(typeof(AimFeature), prefix));
-            }
-            catch (Exception ex) { Log.ErrorOnce("aim.patch." + method + type.Name, ex); }
-        }
+        // Frame
 
         private bool Allowed =>
             GameState.InRaid && GameState.CombatAllowed && !MenuSystem.IsOpen && !Cameras.FreeCamFeature.Active;
@@ -184,6 +172,8 @@ namespace Bliss.Features.Aim
             EspFeature.Target = p;
             if (p == null) _haveAimPoint = false;
         }
+
+        // Target selection
 
         private static readonly Bone[] NearestBones = { Bone.Head, Bone.Neck, Bone.Spine3, Bone.Spine1, Bone.Pelvis };
         private static readonly Bone[] LimbBones =
@@ -472,6 +462,8 @@ namespace Bliss.Features.Aim
             return Visible(origin, pos);
         }
 
+        // Aimbot parts
+
         private const int HeadParts = (int)(Part.Head | Part.Eyes | Part.Jaw | Part.Ears | Part.Neck);
         private const int AllParts = (int)Part.LeastArmor - 1;
         private static readonly Bone[] Areas =
@@ -599,6 +591,8 @@ namespace Bliss.Features.Aim
             catch { return false; }
         }
 
+        // Multipoint
+
         private static readonly Bone[] EdgeOrder = { Bone.Head, Bone.Spine3, Bone.Spine1, Bone.Pelvis };
         private static readonly Bone[] Ends = { Bone.LPalm, Bone.RPalm, Bone.LFoot, Bone.RFoot };
         private static readonly Bone[] EndLimbs = { Bone.LForearm, Bone.RForearm, Bone.LCalf, Bone.RCalf };
@@ -669,6 +663,8 @@ namespace Bliss.Features.Aim
             point = p;
             return Visible(origin, p);
         }
+
+        // Auto wall
 
         private static readonly Bone[] WallBones = { Bone.Head, Bone.Spine3, Bone.Spine1, Bone.Neck, Bone.Pelvis };
         private static readonly List<Bone> _wallOrder = new List<Bone>(8);
@@ -745,6 +741,8 @@ namespace Bliss.Features.Aim
             return p;
         }
 
+        // Aimbot
+
         private void Steer()
         {
             var me = GameState.Local;
@@ -767,36 +765,60 @@ namespace Bliss.Features.Aim
         private static float Yaw(Vector3 d) => Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg;
         private static float Pitch(Vector3 d) => -Mathf.Asin(Mathf.Clamp(d.y, -1f, 1f)) * Mathf.Rad2Deg;
 
+        // Silent aim
+
         public static float LastSilentShot { get; private set; } = -10f;
 
-        private static void OwnCapsulePostfix(EFT.IObserverToPlayerBridge player, RaycastHit hit, ref bool __result)
+        private sealed class OwnBodyPatch : ModulePatch
         {
-            if (__result || player == null) return;
-            try
+            protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(EFT.Ballistics.Shot), nameof(EFT.Ballistics.Shot.IsHitIgnored),
+                new[] { typeof(EFT.IObserverToPlayerBridge), typeof(RaycastHit), typeof(bool) });
+
+            [PatchPostfix]
+            private static void Postfix(EFT.IObserverToPlayerBridge player, RaycastHit hit, ref bool __result)
             {
-                var me = GameState.Local;
-                if (me == null || !ReferenceEquals(player.iPlayer, me) || !GameState.CombatAllowed) return;
-                var col = hit.collider;
-                if (col == null) return;
-                var cc = player.CharacterController;
-                if (cc != null && col == cc.GetCollider()) { __result = true; return; }
-                var root = me.Transform?.Original;
-                if (root != null && col.transform.IsChildOf(root)) __result = true;
+                if (__result || player == null) return;
+                try
+                {
+                    var me = GameState.Local;
+                    if (me == null || !Bridge.Same(player.iPlayer, me) || !GameState.CombatAllowed) return;
+                    var col = hit.collider;
+                    if (col == null) return;
+                    var cc = player.CharacterController;
+                    if (cc != null && col == cc.GetCollider()) { __result = true; return; }
+                    var root = me.Transform?.Original;
+                    if (root != null && col.transform.IsChildOf(root)) __result = true;
+                }
+                catch { }
             }
-            catch { }
         }
 
         private static int _solvedFire = int.MinValue;
         private static Vector3 _solvedFrom, _solvedOrigin, _solvedAim;
-        private static bool _loggedPose;
 
-        private static void CreateShotPrefix(EFT.InventoryLogic.Ammo ammo, ref Vector3 origin, ref Vector3 direction, int fireIndex, string player,
+        private sealed class ShotPatch : ModulePatch
+        {
+            protected override MethodBase GetTargetMethod() =>
+                AccessTools.Method(typeof(EFT.Ballistics.BallisticsCalculator), nameof(EFT.Ballistics.BallisticsCalculator.CreateShot));
+
+            [PatchPrefix]
+            private static void Prefix(EFT.InventoryLogic.Ammo ammo, ref UnityEngine.Vector3 origin, ref UnityEngine.Vector3 direction,
+                int fireIndex, int playerRaidId, EFT.InventoryLogic.Item weapon, float speedFactor)
+            {
+                Vector3 from = origin, dir = direction;
+                Redirect(ammo, ref from, ref dir, fireIndex, playerRaidId, weapon, speedFactor);
+                origin = from;
+                direction = dir;
+            }
+        }
+
+        private static void Redirect(EFT.InventoryLogic.Ammo ammo, ref Vector3 origin, ref Vector3 direction, int fireIndex, int shooter,
             EFT.InventoryLogic.Item weapon, float speedFactor)
         {
             try
             {
                 var me = GameState.Local;
-                if (me == null || player != me.ProfileId) return;
+                if (me == null || shooter != me.RaidId) return;
                 if (!(weapon is EFT.InventoryLogic.Weapon)) return;
 
                 try { float sp = ammo.InitialSpeed * speedFactor; if (sp > 1f) _lastShotSpeed = sp; } catch { }
@@ -843,7 +865,7 @@ namespace Bliss.Features.Aim
                     }
                     direction = (Quaternion.FromToRotation(axis.normalized, aim) * direction).normalized;
                 }
-                Ballistics.Mark(fireIndex, SilentWall, me.ProfileId);
+                Ballistics.Mark(fireIndex, SilentWall);
                 LastSilentShot = Time.time;
             }
             catch (Exception ex) { Log.ErrorOnce("aim.silent", ex); }
@@ -854,14 +876,10 @@ namespace Bliss.Features.Aim
             if (!RageFeature.PoseOn) return false;
             Transform muzzle = null;
             try { muzzle = (me.HandsController as Player.FirearmController)?.CurrentFireport?.Original; } catch { }
-            bool turned = RageFeature.MovedByPose(muzzle);
-            if (!_loggedPose)
-            {
-                _loggedPose = true;
-                Log.Detail("Silent aim with anti-aim: the muzzle " + (turned ? "turns with your body, so shots leave from your eyes" : "stays where the game put it"));
-            }
-            return turned;
+            return RageFeature.MovedByPose(muzzle);
         }
+
+        // Drawing
 
         public override void Draw2D()
         {
@@ -880,6 +898,8 @@ namespace Bliss.Features.Aim
             if (_cfg.TargetLine && Target != null && _haveAimPoint && GameCamera.WorldToScreen(_aim.Point, out var sp))
                 Overlay2D.Line(Overlay2D.Center, sp, _cfg.TargetLineColor, 1.2f, false);
         }
+
+        // Menu
 
         private static readonly string[] KindNames = { "PMCs", "Scavs", "Bosses", "Raiders", "Cultists", "Players" };
         private static readonly string[] ModeNames = { "Off", "Hold", "Toggle", "Always" };

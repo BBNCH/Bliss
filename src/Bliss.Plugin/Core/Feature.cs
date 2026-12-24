@@ -2,6 +2,7 @@ namespace Bliss.Core
 {
     public abstract class Feature
     {
+        // Never rename
         public abstract string Id { get; }
 
         public virtual object Settings => null;

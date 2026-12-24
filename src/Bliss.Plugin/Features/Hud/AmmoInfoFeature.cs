@@ -10,7 +10,7 @@ using UnityEngine;
 
 namespace Bliss.Features.Hud
 {
-    [Phase(8)]
+    [Order(230)]
     public sealed class AmmoInfoFeature : Feature
     {
         public sealed class Config

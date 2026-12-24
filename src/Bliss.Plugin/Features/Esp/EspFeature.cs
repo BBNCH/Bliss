@@ -9,7 +9,7 @@ using UnityEngine;
 
 namespace Bliss.Features.Esp
 {
-    [Phase(4)]
+    [Order(50)]
     public sealed class EspFeature : Feature
     {
         public enum Style { Modern, Classic }
@@ -86,8 +86,8 @@ namespace Bliss.Features.Esp
             _cfg.Flags = d.Flags; _cfg.AimLine = d.AimLine; _cfg.AimLineLength = d.AimLineLength;
             _cfg.Arrows = d.Arrows; _cfg.ArrowRing = d.ArrowRing; _cfg.ArrowSize = d.ArrowSize; _cfg.ArrowsOnFov = d.ArrowsOnFov;
             _cfg.PixelFont = d.PixelFont; _cfg.TextSize = d.TextSize;
-            _cfg.NameColor = d.NameColor; _cfg.SideColor = d.SideColor; _cfg.HealthColor = d.HealthColor;
-            _cfg.ArmorColor = d.ArmorColor; _cfg.DistanceColor = d.DistanceColor;
+            _cfg.NameColor = d.NameColor; _cfg.BossColor = d.BossColor; _cfg.SideColor = d.SideColor; _cfg.HealthColor = d.HealthColor;
+            _cfg.ArmorColor = d.ArmorColor; _cfg.AimingColor = d.AimingColor; _cfg.DistanceColor = d.DistanceColor;
             _cfg.WeaponColor = d.WeaponColor; _cfg.BoxColor = d.BoxColor; _cfg.SkeletonColor = d.SkeletonColor;
             _cfg.AimLineColor = d.AimLineColor; _cfg.ArrowVisible = d.ArrowVisible; _cfg.ArrowHidden = d.ArrowHidden;
 

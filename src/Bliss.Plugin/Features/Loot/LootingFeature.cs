@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Reflection;
-using System.Reflection.Emit;
 using Bliss.Core;
 using Bliss.Game;
 using Bliss.Menu;
@@ -9,11 +8,13 @@ using EFT;
 using EFT.InventoryLogic;
 using EFT.InventoryLogic.Operations;
 using HarmonyLib;
+using RenderStackStructure.Core;
+using SPTushonka.Reflection.Patching;
 using UnityEngine;
 
 namespace Bliss.Features.Loot
 {
-    [Phase(7)]
+    [Order(160)]
     public sealed class LootingFeature : Feature
     {
         public sealed class Config
@@ -37,191 +38,159 @@ namespace Bliss.Features.Loot
 
         private static bool Allowed => GameState.CombatAllowed;
 
-        private static AccessTools.FieldRef<ActiveSearchContentOperation, bool> _instant;
-        private static AccessTools.FieldRef<ActiveSearchContentOperation, Profile> _profile;
-
         // Setup
 
         public override void Init()
         {
-            try
-            {
-                _instant = AccessTools.FieldRefAccess<ActiveSearchContentOperation, bool>("Instant");
-                _profile = AccessTools.FieldRefAccess<ActiveSearchContentOperation, Profile>("_profile");
-                int n = 0;
-                foreach (var type in new[] { typeof(ActiveSearchContentOperation), typeof(SinglePlayerSearchContentOperation) })
-                    foreach (var ctor in AccessTools.GetDeclaredConstructors(type))
-                    {
-                        if (ctor.IsStatic) continue;
-                        Plugin.Harmony.Patch(ctor, postfix: new HarmonyMethod(typeof(LootingFeature), nameof(SearchPostfix)));
-                        n++;
-                    }
-                if (n == 0) Log.Error("Looting: search operation constructors not found");
-            }
-            catch (Exception ex) { Log.ErrorOnce("looting.patch.search", ex); }
-
-            Patch(typeof(Item), "get_ExamineTime", postfix: nameof(ExamineTimePostfix));
-            InitThroughWalls();
-            Patch(typeof(InventoryBlur), "OnRenderImage", prefix: nameof(BlurPrefix));
-            InitSilentLoot();
+            Hooks.Enable(new SearchPatch());
+            Hooks.Enable(new ExaminePatch());
+            Hooks.Enable(new MyRayPatch());
+            Hooks.Enable(new WallsPatch());
+            Hooks.Enable(new OpenPatch());
+            Hooks.Enable(new LidPatch());
+            Hooks.Enable(new BlurPatch());
         }
 
-        private static void Patch(Type type, string method, string prefix = null, string postfix = null)
+        // Instant search and examine
+
+        private sealed class SearchPatch : ModulePatch
         {
-            try
+            protected override MethodBase GetTargetMethod() => AccessTools.DeclaredConstructor(typeof(ActiveSearchContentOperation),
+                new[] { typeof(ushort), typeof(ItemController), typeof(IPlayerSearchController), typeof(Profile), typeof(SearchableItem) });
+
+            [PatchPostfix]
+            private static void Postfix(ActiveSearchContentOperation __instance)
             {
-                var m = AccessTools.Method(type, method);
-                if (m == null) { Log.Error($"Looting: {type.Name}.{method} not found"); return; }
-                Plugin.Harmony.Patch(m,
-                    prefix: prefix != null ? new HarmonyMethod(typeof(LootingFeature), prefix) : null,
-                    postfix: postfix != null ? new HarmonyMethod(typeof(LootingFeature), postfix) : null);
+                try
+                {
+                    if (_cfg.InstantSearch && Allowed && Bridge.Same(__instance._profile, GameState.Local?.Profile)) __instance.Instant = true;
+                }
+                catch (Exception ex) { Log.ErrorOnce("looting.search", ex); }
             }
-            catch (Exception ex) { Log.ErrorOnce("looting.patch." + method, ex); }
         }
 
-        // Instant search examine
-
-        private static void SearchPostfix(ActiveSearchContentOperation __instance)
+        private sealed class ExaminePatch : ModulePatch
         {
-            try
+            protected override MethodBase GetTargetMethod() => AccessTools.DeclaredConstructor(typeof(ExamineOperation),
+                new[] { typeof(ushort), typeof(ItemController), typeof(IInventoryProfileInfo), typeof(Item) });
+
+            [PatchPrefix]
+            private static void Prefix(Item item, out float __state)
             {
-                if (!_cfg.InstantSearch || !Allowed || _instant == null) return;
-                var me = GameState.Local;
-                if (me == null || !ReferenceEquals(_profile?.Invoke(__instance), me.Profile)) return;
-                _instant(__instance) = true;
+                __state = -1f;
+                if (!_cfg.InstantExamine || !Allowed || item == null) return;
+                try
+                {
+                    var t = item.Template;
+                    __state = t.ExamineTime;
+                    t.ExamineTime = 0f;
+                }
+                catch (Exception ex) { Log.ErrorOnce("looting.examine", ex); }
             }
-            catch (Exception ex) { Log.ErrorOnce("looting.search", ex); }
-        }
 
-        private static void ExamineTimePostfix(ref float __result)
-        {
-            if (_cfg.InstantExamine && Allowed) __result = 0f;
+            [PatchFinalizer]
+            private static Exception Finalizer(Item item, float __state, Exception __exception)
+            {
+                if (__state >= 0f) item.Template.ExamineTime = __state;
+                return __exception;
+            }
         }
 
         // Loot through walls
 
-        [ThreadStatic] private static bool _myRay;
+        private static bool _myRay;
 
-        private void InitThroughWalls()
+        private sealed class MyRayPatch : ModulePatch
         {
-            try
-            {
-                var find = AccessTools.Method(typeof(GameWorld), "FindInteractable");
-                if (find == null) { Log.Error("Looting: GameWorld.FindInteractable not found"); return; }
-                Plugin.Harmony.Patch(find, transpiler: new HarmonyMethod(typeof(LootingFeature), nameof(WallTranspiler)));
-                foreach (var name in new[] { "InteractionRaycast", "ExternalInteraction" })
-                {
-                    var m = AccessTools.Method(typeof(Player), name);
-                    if (m == null) { Log.Warn("Looting: Player." + name + " not found"); continue; }
-                    Plugin.Harmony.Patch(m, prefix: new HarmonyMethod(typeof(LootingFeature), nameof(RayPrefix)),
-                        finalizer: new HarmonyMethod(typeof(LootingFeature), nameof(RayFinalizer)));
-                }
-            }
-            catch (Exception ex) { Log.ErrorOnce("looting.patch.walls", ex); }
+            protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(Player), nameof(Player.UpdateInteractionCache));
+
+            [PatchPrefix]
+            private static void Prefix(Player __instance) => _myRay = _cfg.ThroughWalls && ReferenceEquals(__instance, GameState.Local);
+
+            [PatchFinalizer]
+            private static Exception Finalizer(Exception __exception) { _myRay = false; return __exception; }
         }
 
-        private static void RayPrefix(Player __instance) => _myRay = ReferenceEquals(__instance, GameState.Local);
-        private static Exception RayFinalizer(Exception __exception) { _myRay = false; return __exception; }
-
-        private static bool WallGate(Vector3 start, Vector3 end, int mask) =>
-            !(_myRay && _cfg.ThroughWalls && GameState.InRaid && Allowed) && Physics.Linecast(start, end, mask);
-
-        private static IEnumerable<CodeInstruction> WallTranspiler(IEnumerable<CodeInstruction> code)
+        private sealed class WallsPatch : ModulePatch
         {
-            var linecast = AccessTools.Method(typeof(Physics), "Linecast", new[] { typeof(Vector3), typeof(Vector3), typeof(int) });
-            var gate = AccessTools.Method(typeof(LootingFeature), nameof(WallGate));
-            int n = 0;
-            foreach (var ins in code)
+            protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(GameWorld), nameof(GameWorld.FindInteractable));
+
+            [PatchPostfix]
+            private static void Postfix(Ray ray, ref RaycastHit hit, ref GameObject __result)
             {
-                if (ins.opcode == OpCodes.Call && ins.operand is MethodInfo m && m.Equals(linecast))
+                if (!_myRay || __result != null || !GameState.InRaid || !Allowed) return;
+                try
                 {
-                    ins.operand = gate;
-                    n++;
+                    var hs = EFTHardSettings.Instance;
+                    float far = Mathf.Max(hs.LOOT_RAYCAST_DISTANCE, hs.PLAYER_RAYCAST_DISTANCE + hs.BEHIND_CAST);
+                    if (PhysicsExtensions.Raycast(ray, out hit, far, GameWorld.InteractiveLootMaskWPlayer)) __result = hit.collider.gameObject;
                 }
-                yield return ins;
+                catch (Exception ex) { Log.ErrorOnce("looting.walls", ex); }
             }
-            if (n == 0) Log.Warn("Looting: the wall check in GameWorld.FindInteractable wasn't found");
         }
 
         // Silent loot
 
-        [ThreadStatic] private static bool _myContainer;
         private static readonly HashSet<EFT.Interactive.WorldInteractiveObject> _quiet = new HashSet<EFT.Interactive.WorldInteractiveObject>();
         private static GameWorld _quietWorld;
+        private static GlobalEventDispatcher.SoundDelegate _ears;
 
         private static bool SilentNow => _cfg.SilentLoot && GameState.InRaid && Allowed;
 
-        private void InitSilentLoot()
+        private static void Listen()
         {
-            try
-            {
-                var start = AccessTools.Method(typeof(MovementContext), "StartInteraction");
-                if (start == null) { Log.Error("Looting: MovementContext.StartInteraction not found"); return; }
-                Plugin.Harmony.Patch(start,
-                    prefix: new HarmonyMethod(typeof(LootingFeature), nameof(StartInteractionPrefix)),
-                    finalizer: new HarmonyMethod(typeof(LootingFeature), nameof(StartInteractionFinalizer)),
-                    transpiler: new HarmonyMethod(typeof(LootingFeature), nameof(NoiseTranspiler)));
-                var sound = AccessTools.Method(typeof(EFT.Interactive.LootableContainer), "PlaySound",
-                    new[] { typeof(EFT.Interactive.EDoorState), typeof(float) });
-                if (sound != null && sound.DeclaringType != null && sound.DeclaringType != sound.ReflectedType)
-                    sound = AccessTools.DeclaredMethod(sound.DeclaringType, "PlaySound", new[] { typeof(EFT.Interactive.EDoorState), typeof(float) }) ?? sound;
-                if (sound != null) Plugin.Harmony.Patch(sound, prefix: new HarmonyMethod(typeof(LootingFeature), nameof(ContainerSoundPrefix)));
-                else Log.Warn("Looting: LootableContainer.PlaySound not found (container sounds stay)");
-            }
-            catch (Exception ex) { Log.ErrorOnce("looting.patch.silent", ex); }
+            if (_ears == null) return;
+            var events = Comfort.Common.Singleton<GlobalEventDispatcher>.Instance;
+            if (events != null) events.OnSoundPlayedField = _ears;
+            _ears = null;
         }
 
-        private static void StartInteractionPrefix(MovementContext __instance, EFT.Interactive.WorldInteractiveObject interactive)
+        private sealed class OpenPatch : ModulePatch
         {
-            _myContainer = false;
-            try
+            protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(MovementContext), nameof(MovementContext.StartInteraction));
+
+            [PatchPrefix]
+            private static void Prefix(MovementContext __instance, EFT.Interactive.WorldInteractiveObject interactive)
             {
-                if (!SilentNow || !(interactive is EFT.Interactive.LootableContainer)) return;
-                var me = GameState.Local;
-                if (me == null || !ReferenceEquals(__instance, me.MovementContext)) return;
-                _myContainer = true;
-                if (_quietWorld != GameState.World) { _quiet.Clear(); _quietWorld = GameState.World; }
-                _quiet.Add(interactive);
-            }
-            catch (Exception ex) { Log.ErrorOnce("looting.silent.start", ex); }
-        }
-
-        private static Exception StartInteractionFinalizer(Exception __exception) { _myContainer = false; return __exception; }
-
-        private static void NoiseGate(GlobalEventDispatcher dispatcher, IPlayer person, Vector3 position, float power, AISoundType type)
-        {
-            if (_myContainer && SilentNow) return;
-            dispatcher.PlaySound(person, position, power, type);
-        }
-
-        private static IEnumerable<CodeInstruction> NoiseTranspiler(IEnumerable<CodeInstruction> code)
-        {
-            var play = AccessTools.Method(typeof(GlobalEventDispatcher), "PlaySound");
-            var gate = AccessTools.Method(typeof(LootingFeature), nameof(NoiseGate));
-            int n = 0;
-            foreach (var ins in code)
-            {
-                if ((ins.opcode == OpCodes.Callvirt || ins.opcode == OpCodes.Call) && ins.operand is MethodInfo m && m.Equals(play))
+                try
                 {
-                    ins.opcode = OpCodes.Call;
-                    ins.operand = gate;
-                    n++;
+                    if (!SilentNow || !(interactive is EFT.Interactive.LootableContainer) || !Bridge.Same(__instance, GameState.Local?.MovementContext)) return;
+                    if (_quietWorld != GameState.World) { _quiet.Clear(); _quietWorld = GameState.World; }
+                    _quiet.Add(interactive);
+                    var events = Comfort.Common.Singleton<GlobalEventDispatcher>.Instance;
+                    if (events == null || _ears != null) return;
+                    _ears = events.OnSoundPlayedField;
+                    events.OnSoundPlayedField = null;
                 }
-                yield return ins;
+                catch (Exception ex) { Log.ErrorOnce("looting.silent.start", ex); }
             }
-            if (n == 0) Log.Warn("Looting: the interaction noise in MovementContext.StartInteraction wasn't found");
+
+            [PatchFinalizer]
+            private static Exception Finalizer(Exception __exception) { Listen(); return __exception; }
         }
 
-        private static bool ContainerSoundPrefix(EFT.Interactive.WorldInteractiveObject __instance) =>
-            !(SilentNow && _quiet.Contains(__instance));
+        private sealed class LidPatch : ModulePatch
+        {
+            protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(EFT.Interactive.WorldInteractiveObject), nameof(EFT.Interactive.WorldInteractiveObject.PlaySound));
+
+            [PatchPrefix]
+            private static bool Prefix(EFT.Interactive.WorldInteractiveObject __instance) => !(SilentNow && _quiet.Contains(__instance));
+        }
 
         // No inventory blur
 
-        private static bool BlurPrefix(RenderTexture source, RenderTexture destination)
+        private sealed class BlurPatch : ModulePatch
         {
-            if (!_cfg.NoInventoryBlur) return true;
-            try { Graphics.Blit(source, destination); return false; }
-            catch { return true; }
+            protected override MethodBase GetTargetMethod() =>
+                AccessTools.Method(typeof(RenderStackStructure.ImageEffects.InventoryBlurStructure.InventoryBlur), "Render");
+
+            [PatchPrefix]
+            private static bool Prefix(ref RenderResult __result)
+            {
+                if (!_cfg.NoInventoryBlur) return true;
+                __result = RenderResult.Skip;
+                return false;
+            }
         }
 
         // Long reach
@@ -265,6 +234,7 @@ namespace Bliss.Features.Loot
             Hotkey.Toggle(_cfg.ReachKey, ref _cfg.LongReach, "Long reach");
             Hotkey.Toggle(_cfg.WallsKey, ref _cfg.ThroughWalls, "Loot through walls");
             UpdateReach();
+            Listen();
         }
 
         public override void ListActive(List<string> into)

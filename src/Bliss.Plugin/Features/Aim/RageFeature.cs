@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Reflection;
 using Bliss.Core;
 using Bliss.Features.Cameras;
@@ -10,11 +9,12 @@ using Bliss.Render;
 using EFT;
 using EFT.InventoryLogic;
 using HarmonyLib;
+using SPTushonka.Reflection.Patching;
 using UnityEngine;
 
 namespace Bliss.Features.Aim
 {
-    [Phase(9)]
+    [Order(360)]
     public sealed class RageFeature : Feature
     {
         public enum ShootMode { Always, Hold }
@@ -67,21 +67,11 @@ namespace Bliss.Features.Aim
             AimFeature.SilentFilter = null;
             AimFeature.WallRule = WallOk;
 
-            Patch(AccessTools.Method(typeof(Player), "VisualPass"), nameof(PosePrefix), nameof(PosePostfix));
+            Hooks.Enable(new PosePatch());
             CameraOverride.FrameEnded += OnFrameEnded;
         }
 
-        private static void Patch(MethodBase m, string prefix = null, string postfix = null)
-        {
-            try
-            {
-                if (m == null) { Log.Error($"Rage: a patch target for {prefix ?? postfix} was not found"); return; }
-                Plugin.Harmony.Patch(m,
-                    prefix: prefix != null ? new HarmonyMethod(typeof(RageFeature), prefix) { priority = Priority.First } : null,
-                    postfix: postfix != null ? new HarmonyMethod(typeof(RageFeature), postfix) { priority = Priority.Last } : null);
-            }
-            catch (Exception ex) { Log.ErrorOnce("rage.patch." + m?.Name, ex); }
-        }
+        // Lethal shot
 
         private struct Lethality
         {
@@ -274,6 +264,8 @@ namespace Bliss.Features.Aim
             return arm;
         }
 
+        // Auto shoot
+
         private static bool _pulled;
         private static bool _pullFrame;
 
@@ -340,6 +332,8 @@ namespace Bliss.Features.Aim
             catch { }
         }
 
+        // Anti aim
+
         private struct Saved { public Transform T; public Vector3 Pos; public Quaternion Rot; public Vector3 WrittenPos; public Quaternion WrittenRot; }
         private struct Pose { public Transform T; public Vector3 Pos; public Quaternion Rot; }
         private static readonly List<Saved> _saved = new List<Saved>(128);
@@ -353,7 +347,7 @@ namespace Bliss.Features.Aim
         private static readonly Transform[] _spines = new Transform[3];
         private static Transform _pelvis, _ribcage;
         private static Player _bonesOf;
-        private static bool _antiAimOn, _shownThisFrame, _loggedPins;
+        private static bool _antiAimOn, _shownThisFrame;
         private static float _spin, _nextFlip, _yaw, _pitch;
         private static bool _flip;
         private static int _anglesFrame = -1;
@@ -363,10 +357,26 @@ namespace Bliss.Features.Aim
         public static bool MovedByPose(Transform t) =>
             t != null && _saved.Count > 0 && _pelvis != null && t.IsChildOf(_pelvis) && !Kept(t);
 
-        private static void PosePrefix(Player __instance)
+        private sealed class PosePatch : ModulePatch
         {
-            if (_saved.Count == 0 || !ReferenceEquals(__instance, GameState.Local)) return;
-            PutBack(false);
+            protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(Player), nameof(Player.VisualPass));
+
+            [PatchPrefix, HarmonyPriority(Priority.First)]
+            private static void Prefix(Player __instance)
+            {
+                if (_saved.Count == 0 || !ReferenceEquals(__instance, GameState.Local)) return;
+                PutBack(false);
+            }
+
+            [PatchPostfix, HarmonyPriority(Priority.Last)]
+            private static void Postfix(Player __instance)
+            {
+                if (!ReferenceEquals(__instance, GameState.Local)) return;
+                _shownThisFrame = false;
+                if (!_antiAimOn || !OwnBody.Showing || !GameState.Alive(__instance)) return;
+                try { _shownThisFrame = Apply(__instance, true); }
+                catch (Exception ex) { Log.ErrorOnce("rage.antiaim", ex); }
+            }
         }
 
         private static void PutBack(bool always)
@@ -377,7 +387,7 @@ namespace Bliss.Features.Aim
                 try
                 {
                     if (s.T == null) continue;
-                    if (always || (s.T.localPosition == s.WrittenPos && s.T.localRotation == s.WrittenRot))
+                    if (always || (s.T.localPosition == s.WrittenPos && (Quaternion)s.T.localRotation == s.WrittenRot))
                         s.T.SetLocalPositionAndRotation(s.Pos, s.Rot);
                 }
                 catch { }
@@ -386,20 +396,8 @@ namespace Bliss.Features.Aim
             _savedSet.Clear();
         }
 
-        private static void PosePostfix(Player __instance)
-        {
-            if (!ReferenceEquals(__instance, GameState.Local)) return;
-            _shownThisFrame = false;
-            if (!_antiAimOn || !OwnBody.Showing || !GameState.Alive(__instance)) return;
-            long t0 = FeatureRegistry.Stamp();
-            try { _shownThisFrame = Apply(__instance, true); }
-            catch (Exception ex) { Log.ErrorOnce("rage.antiaim", ex); }
-            FeatureRegistry.AddCost("rage", t0);
-        }
-
         private static void OnFrameEnded()
         {
-            long t0 = FeatureRegistry.Stamp();
             if (_shownThisFrame) { _shownThisFrame = false; PutBack(true); }
             var me = GameState.Local;
             if (_antiAimOn && me != null && _saved.Count == 0 && GameState.Alive(me))
@@ -407,7 +405,6 @@ namespace Bliss.Features.Aim
                 try { Apply(me, false); }
                 catch (Exception ex) { Log.ErrorOnce("rage.antiaim.hitbox", ex); }
             }
-            FeatureRegistry.AddCost("rage", t0);
         }
 
         private static float _interactUntil;
@@ -492,7 +489,6 @@ namespace Bliss.Features.Aim
                 s.WrittenPos = s.T.localPosition; s.WrittenRot = s.T.localRotation;
                 _saved[i] = s;
             }
-            if (!_loggedPins) { _loggedPins = true; LogPins(me); }
             return true;
         }
 
@@ -527,21 +523,6 @@ namespace Bliss.Features.Aim
             foreach (var t in _pelvis.GetComponentsInChildren<Transform>(true))
                 if (t == _pelvis || t.name.StartsWith("Base Human", StringComparison.Ordinal)) _skel.Add(t);
             return true;
-        }
-
-        private static void LogPins(Player me)
-        {
-            string Path(Transform t)
-            {
-                string p = "";
-                for (int i = 0; t != null && i < 24; i++, t = t.parent) p = "/" + t.name + p;
-                return p;
-            }
-            var sb = new System.Text.StringBuilder("Anti-aim: pelvis ").Append(Path(_pelvis))
-                .Append(", spine bones ").Append(_spines.Count(t => t != null)).Append(", frozen bones ").Append(_skel.Count).Append("; kept:");
-            foreach (var p in _pins) sb.Append(' ').Append(p.T.name).Append(';');
-            sb.Append(" camera anchor ").Append(me.CameraPosition != null ? Path(me.CameraPosition) : "none");
-            Log.Detail(sb.ToString());
         }
 
         private static void Pin(Transform t)
@@ -600,6 +581,8 @@ namespace Bliss.Features.Aim
             }
         }
 
+        // Frame
+
         public override void Update()
         {
             Hotkey.Toggle(_cfg.AntiAimKey, ref _cfg.AntiAim, "Anti-aim");
@@ -608,7 +591,7 @@ namespace Bliss.Features.Aim
             AimFeature.SilentFilter = (LethalOnlyOn || MinDamageOn) && Allowed ? Killable : (Func<PlayerState, bool>)null;
             AimFeature.Multipoint = _cfg.Multipoint && Allowed;
             AimFeature.AutoWall = _cfg.AutoWall && Allowed;
-            if (!GameState.InRaid) { _lethal.Clear(); _armor.Clear(); _loggedPins = false; _pelvis = _ribcage = null; _bonesOf = null; _saved.Clear(); _savedSet.Clear(); _skel.Clear(); _still.Clear(); _haveGunRel = false; }
+            if (!GameState.InRaid) { _lethal.Clear(); _armor.Clear(); _pelvis = _ribcage = null; _bonesOf = null; _saved.Clear(); _savedSet.Clear(); _skel.Clear(); _still.Clear(); _haveGunRel = false; }
             else if (!_antiAimOn && _saved.Count > 0) PutBack(false);
 
             try { AutoShoot(); }
@@ -639,6 +622,8 @@ namespace Bliss.Features.Aim
             if (_cfg.BodyAimLethal) into.Add("lethal body aim");
             if (_antiAimOn) into.Add("anti-aim");
         }
+
+        // Menu
 
         public override void DrawMenu(Ui ui)
         {

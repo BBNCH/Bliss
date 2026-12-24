@@ -12,7 +12,7 @@ using UnityEngine;
 
 namespace Bliss.Features.Loot
 {
-    [Phase(7)]
+    [Order(110)]
     public sealed class LootFeature : Feature
     {
         public enum PriceSource { Flea, Trader }
@@ -60,11 +60,12 @@ namespace Bliss.Features.Loot
             public Component Obj;
             public Kind Kind;
             public bool Alive = true;
+            public bool Moves;
+            public float Next;
             public readonly List<Line> Lines = new List<Line>(8);
             public int More;
             public float Distance;
             public Vector3 Pos;
-            public bool HasPos;
             public int Meters = -1;
             public string First;
             public int MoreShown = -1;
@@ -91,9 +92,9 @@ namespace Bliss.Features.Loot
             try
             {
                 float now = Time.time;
-                if (now >= _nextLoose) { _nextLoose = now + 1f; RefreshLoose(); }
+                if (now >= _nextLoose) { _nextLoose = now + 1f; RefreshLoose(); RefreshAirdrops(); }
                 if (now >= _nextContainers) { _nextContainers = now + 60f; RefreshContainers(); }
-                ScanSome();
+                ScanSome(now);
             }
             catch (Exception ex) { Log.ErrorOnce("loot.scan", ex); }
         }
@@ -112,6 +113,8 @@ namespace Bliss.Features.Loot
             _sceneSearches = 0;
         }
 
+        // Finding loot
+
         private readonly HashSet<LootItem> _seen = new HashSet<LootItem>();
         private readonly List<LootItem> _gone = new List<LootItem>();
 
@@ -128,7 +131,8 @@ namespace Bliss.Features.Loot
                     _seen.Add(li);
                     if (!_loose.ContainsKey(li))
                     {
-                        var s = new Source { Obj = li, Kind = li is Corpse ? Kind.Corpse : Kind.Loose };
+                        bool corpse = li is Corpse;
+                        var s = new Source { Obj = li, Kind = corpse ? Kind.Corpse : Kind.Loose, Moves = corpse };
                         _loose[li] = s;
                         _all.Add(s);
                     }
@@ -147,7 +151,7 @@ namespace Bliss.Features.Loot
         {
             _knownContainers.Clear();
             foreach (var c in _containers) if (c.Obj != null) _knownContainers.Add(c.Obj);
-            int added = 0, listed = 0;
+            int listed = 0;
             try
             {
                 var scenes = LocationScene.LoadedScenes;
@@ -157,7 +161,7 @@ namespace Bliss.Features.Loot
                         var arr = scene != null ? scene.LootableContainers : null;
                         if (arr == null) continue;
                         listed += arr.Length;
-                        foreach (var c in arr) added += Add(c);
+                        foreach (var c in arr) Add(c);
                     }
             }
             catch (Exception ex) { Log.ErrorOnce("loot.scenes", ex); }
@@ -165,31 +169,58 @@ namespace Bliss.Features.Loot
             if (listed == 0 && _sceneSearches < 2)
             {
                 _sceneSearches++;
-                foreach (var c in UnityEngine.Object.FindObjectsOfType<LootableContainer>()) added += Add(c);
+                foreach (var c in UnityEngine.Object.FindObjectsOfType<LootableContainer>()) Add(c);
             }
-            if (added > 0) Log.Detail($"Loot: {added} containers ({_containers.Count} total{(listed == 0 ? ", scene search" : "")})");
         }
 
-        private int Add(LootableContainer c)
+        private void RefreshAirdrops()
         {
-            if (c == null || !_knownContainers.Add(c)) return 0;
-            var s = new Source { Obj = c, Kind = Kind.Container };
+            foreach (var a in GameState.Airdrops()) Add(a.GetComponentInChildren<LootableContainer>(), true);
+        }
+
+        private void Add(LootableContainer c, bool moves = false)
+        {
+            if (c == null || !_knownContainers.Add(c)) return;
+            var s = new Source { Obj = c, Kind = Kind.Container, Moves = moves };
             _containers.Add(s);
             _all.Add(s);
-            return 1;
         }
+
+        // Valuing it
 
         private readonly List<Line> _found = new List<Line>(16);
         private readonly HashSet<Item> _skip = new HashSet<Item>();
 
-        private void ScanSome()
+        private const int LooksPerFrame = 200;
+        private (bool, bool, bool, bool, bool, float, int, bool, int) _scanned;
+
+        private void ScanSome(float now)
         {
-            int n = Mathf.Min(ScansPerFrame, _all.Count);
-            for (int k = 0; k < n; k++)
+            var with = (_cfg.Loose, _cfg.Corpses, _cfg.Containers, _cfg.QuestItems, _cfg.PerSlot, _cfg.MinValue, _cfg.ItemsPerSource,
+                Prices.UseFlea && Prices.HaveFlea, QuestItems.Version);
+            if (!with.Equals(_scanned))
+            {
+                _scanned = with;
+                foreach (var s in _all) s.Next = 0f;
+            }
+            var cam = GameCamera.Current;
+            Vector3 eye = cam != null ? cam.transform.position : GameState.Local.Transform.position;
+            float max = _cfg.MaxDistance > 0f ? _cfg.MaxDistance + 30f : float.MaxValue;
+            int looks = Mathf.Min(LooksPerFrame, _all.Count), scans = ScansPerFrame;
+            for (int k = 0; k < looks && scans > 0; k++)
             {
                 if (_cursor >= _all.Count) _cursor = 0;
                 var s = _all[_cursor++];
-                try { Scan(s); }
+                if (now < s.Next) continue;
+                try
+                {
+                    float d = 0f;
+                    if (s.Obj != null) { s.Pos = Anchor(s); d = Vector3.Distance(s.Pos, eye); }
+                    s.Next = now + (d < 15f ? 0.4f : d < 60f ? 1f : d < max ? 3f : 1f);
+                    if (d >= max) continue;
+                    scans--;
+                    Scan(s);
+                }
                 catch (Exception ex) { s.Lines.Clear(); Log.ErrorOnce("loot.item", ex); }
             }
         }
@@ -198,7 +229,6 @@ namespace Bliss.Features.Loot
         {
             s.Lines.Clear();
             s.More = 0;
-            s.HasPos = false;
             s.Meters = -1;
             if (s.Obj == null) return;
             if (s.Kind == Kind.Loose && !_cfg.Loose) return;
@@ -274,6 +304,8 @@ namespace Bliss.Features.Loot
             _found.Add(new Line { Item = it, Value = v });
         }
 
+        // Drawing
+
         public override void Draw2D()
         {
             if (!_cfg.Enabled || !GameState.InRaid || _all.Count == 0) return;
@@ -286,10 +318,10 @@ namespace Bliss.Features.Loot
             foreach (var s in _all)
             {
                 if (s.Lines.Count == 0) continue;
-                if (!s.HasPos || s.Kind == Kind.Corpse)
+                if (s.Moves)
                 {
                     if (s.Obj == null) { s.Lines.Clear(); continue; }
-                    s.Pos = Anchor(s); s.HasPos = true;
+                    s.Pos = Anchor(s);
                 }
                 float d2 = (s.Pos - eye).sqrMagnitude;
                 if (d2 > max2) continue;
@@ -340,6 +372,8 @@ namespace Bliss.Features.Loot
             }
             return s.Obj.transform.position + Vector3.up * 0.15f;
         }
+
+        // Menu
 
         public override void DrawMenu(Ui ui)
         {

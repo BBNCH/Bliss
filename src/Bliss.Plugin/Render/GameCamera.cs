@@ -37,33 +37,15 @@ namespace Bliss.Render
                     }
                 }
             }
-            catch {  }
+            catch { }
 
             if (cam == null || !cam.isActiveAndEnabled) cam = Camera.main;
             Current = cam;
             Optic = optic;
             _sight = optic != null ? sight : null;
-            if (_sight != null && _sight != _logged) LogScope();
         }
 
-        private static EFT.CameraControl.OpticSight _logged;
-
-        private static void LogScope()
-        {
-            _logged = _sight;
-            try
-            {
-                var lens = _sight.LensRenderer;
-                var mat = lens != null ? lens.sharedMaterial : null;
-                var tex = Optic.targetTexture;
-                Core.Log.Detail($"Scope '{_sight.name}': scope cam fov {Optic.fieldOfView:0.##} target {(tex != null ? tex.width + "x" + tex.height : "screen")}, " +
-                              $"main fov {(Current != null ? Current.fieldOfView : 0f):0.##}, lens '{(lens != null ? lens.name : "-")}' " +
-                              $"bounds {(lens != null ? lens.localBounds.size.ToString("F3") : "-")} shader '{(mat != null ? mat.shader.name : "-")}' " +
-                              $"tex {(mat != null ? string.Join(",", mat.GetTexturePropertyNames()) : "-")}");
-            }
-            catch (System.Exception ex) { Core.Log.Warn("Scope info: " + ex.Message); }
-        }
-
+        // DLSS renders smaller
         public static Rect OutputRect(Camera cam) =>
             cam != null && cam == Current ? new Rect(0f, 0f, Screen.width, Screen.height) : cam != null ? cam.pixelRect : default;
 

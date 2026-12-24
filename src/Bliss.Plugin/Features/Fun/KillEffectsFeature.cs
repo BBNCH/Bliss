@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Bliss.Core;
 using Bliss.Game;
 using Bliss.Menu;
+using Bliss.Render;
 using EFT;
 using EFT.Ballistics;
 using UnityEngine;
@@ -10,10 +11,10 @@ using UnityEngine.Rendering;
 
 namespace Bliss.Features.Fun
 {
-    [Phase(9)]
+    [Order(370)]
     public sealed class KillEffectsFeature : Feature
     {
-        [Flags] public enum Looks { Burst = 1, Ring = 2, Spirit = 4 }
+        [Flags] public enum Looks { Burst = 1, Ring = 2, Spirit = 4, Ghost = 8, Hollow = 16 }
 
         public sealed class Config
         {
@@ -25,6 +26,7 @@ namespace Bliss.Features.Fun
             public Color Color = new Color(0.72f, 0.45f, 1f, 1f);
             public float Amount = 100f;
             public float Size = 100f;
+            public float GhostTime = 4f;
         }
 
         private static readonly Config _cfg = new Config();
@@ -33,7 +35,8 @@ namespace Bliss.Features.Fun
         public override string MenuCard => "Fun";
         public override int MenuOrder => 40;
 
-        private static readonly string[] LookNames = { "Burst", "Ring", "Spirit" };
+        private static readonly string[] LookNames = { "Burst", "Ring", "Spirit", "Ghost", "Hollow ghost" };
+        private static bool Ghosts => ((Looks)_cfg.Looks & (Looks.Ghost | Looks.Hollow)) != 0;
 
         private static ParticleSystem _burst, _ring, _spirit;
         private static Material _mat;
@@ -58,13 +61,28 @@ namespace Bliss.Features.Fun
                 try { at = victim.PlayerBones.Spine3.position; }
                 catch { at = victim.Position + Vector3.up * 1.1f; }
                 _queue.Add(at);
+                if (Ghosts) AddGhost(victim);
             }
             catch (Exception ex) { Log.ErrorOnce("killfx.death", ex); }
+        }
+
+        private static void AddGhost(Player victim)
+        {
+            var looks = (Looks)_cfg.Looks;
+            Color c = Tint; c.a = 1f;
+            KillGhost.Add(victim, (looks & Looks.Ghost) != 0, (looks & Looks.Hollow) != 0, c, Mathf.Clamp(_cfg.Amount, 10f, 300f) / 100f,
+                Mathf.Clamp(_cfg.Size, 25f, 300f) / 100f, Mathf.Clamp(_cfg.GhostTime, 1f, 10f));
         }
 
         public override void Update()
         {
             Hotkey.Toggle(_cfg.Key, ref _cfg.Enabled, "Kill effects");
+            if (_cfg.Enabled && Ghosts && GameState.InRaid) KillGhost.Prepare(GameState.Local);
+            if (KillGhost.Count > 0)
+            {
+                if (GameState.InRaid && !GameState.Panic) KillGhost.Tick();
+                else KillGhost.Clear();
+            }
             if (_queue.Count == 0) return;
             try
             {
@@ -152,6 +170,7 @@ namespace Bliss.Features.Fun
                 _mat.SetFloat("_DstBlend", (float)BlendMode.One);
                 _mat.SetFloat("_Boost", 2.2f);
                 _mat.SetFloat("_Soft", 2.2f);
+                LifeTint.Use(_mat, LifeTint.Bake(LifeTint.Alpha(1f, 0.85f, 0f)));
             }
             if (_burst == null) _burst = Make("Burst", gravity: 1.2f, drag: 0.6f, collide: true, noise: 0f);
             if (_ring == null) _ring = Make("Ring", gravity: 0f, drag: 3.5f, collide: false, noise: 0f);
@@ -182,13 +201,6 @@ namespace Bliss.Features.Fun
             limit.drag = drag;
             limit.multiplyDragByParticleSize = false;
             limit.multiplyDragByParticleVelocity = false;
-
-            var col = ps.colorOverLifetime;
-            col.enabled = true;
-            var g = new Gradient();
-            g.SetKeys(new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
-                new[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(0.85f, 0.5f), new GradientAlphaKey(0f, 1f) });
-            col.color = new ParticleSystem.MinMaxGradient(g);
 
             var sz = ps.sizeOverLifetime;
             sz.enabled = true;
@@ -225,6 +237,7 @@ namespace Bliss.Features.Fun
             r.receiveShadows = false;
             r.sortMode = ParticleSystemSortMode.None;
             r.maxParticleSize = 0.5f;
+            LifeTint.Streams(r);
             ps.Play();
             return ps;
         }
@@ -234,17 +247,18 @@ namespace Bliss.Features.Fun
         public override void DrawMenu(Ui ui)
         {
             ui.Separator();
-            ui.Tip("A burst of light where someone dies");
+            ui.Tip("Light and ghosts where someone dies");
             ui.Toggle("Kill effects", ref _cfg.Enabled, ref _cfg.Key);
             ui.Tip("Off: only your kills");
             ui.Toggle("Effects on every death", ref _cfg.EveryDeath);
-            ui.Tip("Burst: sparks\nRing: a spreading ring\nSpirit: lights drifting up");
+            ui.Tip("Burst: sparks\nRing: a spreading ring\nSpirit: lights drifting up\nGhost: their last pose as loose dust\nHollow ghost: only the outline of their last pose");
             ui.MultiSelect("Looks", ref _cfg.Looks, LookNames);
             ui.Tip("Use the menu's accent color");
             ui.Toggle("Menu color", ref _cfg.MenuColor);
             if (!_cfg.MenuColor) ui.ColorPicker("Effect color", ref _cfg.Color);
             ui.Slider("Amount", ref _cfg.Amount, 25f, 300f, 0, "%");
             ui.Slider("Size", ref _cfg.Size, 25f, 300f, 0, "%");
+            if (Ghosts) ui.Slider("Ghost time", ref _cfg.GhostTime, 1f, 10f, 1, " s");
         }
     }
 }

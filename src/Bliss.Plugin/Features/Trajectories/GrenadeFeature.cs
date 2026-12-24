@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using Bliss.Core;
 using Bliss.Game;
 using Bliss.Menu;
@@ -7,12 +8,13 @@ using Bliss.Render;
 using EFT;
 using EFT.InventoryLogic;
 using HarmonyLib;
+using SPTushonka.Reflection.Patching;
 using TMPro;
 using UnityEngine;
 
 namespace Bliss.Features.Trajectories
 {
-    [Phase(5)]
+    [Order(90)]
     public sealed class GrenadeFeature : Feature
     {
         public sealed class Config
@@ -55,42 +57,31 @@ namespace Bliss.Features.Trajectories
 
         // Setup
 
-        private static AccessTools.FieldRef<Player.BaseGrenadeHandsController, GrenadePrefab> _prefabOf;
-        private static AccessTools.FieldRef<Throwable, Rigidbody> _bodyOf;
-        private static AccessTools.FieldRef<EFT.Grenade, float> _timeSpentOf;
-        private static AccessTools.FieldRef<EFT.Grenade, bool> _plantedOf;
-
         public override void Init()
         {
             ShotTrails.Install();
-            try
-            {
-                _prefabOf = AccessTools.FieldRefAccess<Player.BaseGrenadeHandsController, GrenadePrefab>("GrenadePrefab");
-                _bodyOf = AccessTools.FieldRefAccess<Throwable, Rigidbody>("Rigidbody");
-                _timeSpentOf = AccessTools.FieldRefAccess<EFT.Grenade, float>("_timeSpent");
-                _plantedOf = AccessTools.FieldRefAccess<EFT.Grenade, bool>("_isPlantedItem");
-            }
-            catch (Exception ex) { Log.ErrorOnce("grenades.fields", ex); }
+            Hooks.Enable(new ThrowPatch());
+        }
 
-            try
-            {
-                var m = AccessTools.Method(typeof(Player.BaseGrenadeHandsController), "ThrowGrenade",
-                    new[] { typeof(float), typeof(Vector3), typeof(Quaternion), typeof(Vector3), typeof(bool) });
-                if (m == null) Log.Error("Grenades: BaseGrenadeHandsController.ThrowGrenade not found");
-                else Plugin.Harmony.Patch(m, prefix: new HarmonyMethod(typeof(GrenadeFeature), nameof(ThrowPrefix)));
-            }
-            catch (Exception ex) { Log.ErrorOnce("grenades.patch", ex); }
+        private sealed class ThrowPatch : ModulePatch
+        {
+            protected override MethodBase GetTargetMethod() =>
+                AccessTools.DeclaredMethod(typeof(Player.BaseGrenadeHandsController), nameof(Player.BaseGrenadeHandsController.ThrowGrenade));
+
+            [PatchPrefix]
+            private static void Prefix(Player.BaseGrenadeHandsController __instance, UnityEngine.Vector3 position, UnityEngine.Vector3 force, bool lowThrow) =>
+                Learn(__instance, position, force, lowThrow);
         }
 
         // Learning the release pose
 
-        private static void ThrowPrefix(Player.BaseGrenadeHandsController __instance, Vector3 position, Vector3 force, bool lowThrow)
+        private static void Learn(Player.BaseGrenadeHandsController hc, Vector3 position, Vector3 force, bool lowThrow)
         {
             try
             {
                 var me = GameState.Local;
                 var cam = GameCamera.Current;
-                if (me == null || cam == null || !ReferenceEquals(me.HandsController, __instance)) return;
+                if (me == null || cam == null || !ReferenceEquals(me.HandsController, hc)) return;
 
                 Vector3 throwPart = force - me.Velocity;
                 if (throwPart.sqrMagnitude < 1e-4f) return;
@@ -98,14 +89,11 @@ namespace Bliss.Features.Trajectories
                 Vector3 dir = t.InverseTransformDirection(throwPart.normalized);
                 Vector3 pos = t.InverseTransformPoint(position);
 
-                Strength(me, lowThrow, out float mult, out bool clean);
+                // Stamina wobble
+                Strength(me, lowThrow, out _, out bool clean);
                 if (lowThrow) { if (clean) _cfg.LowDir = Arr(dir); _cfg.LowPos = Arr(pos); }
                 else { if (clean) _cfg.HighDir = Arr(dir); _cfg.HighPos = Arr(pos); }
                 MenuSystem.MarkDirty();
-
-                float predicted = Hard() * mult;
-                Log.Detail($"Grenade throw ({(lowThrow ? "low" : "high")}): force {throwPart.magnitude:F2}, predicted {predicted:F2}, " +
-                         $"dir {dir.x:F3} {dir.y:F3} {dir.z:F3}, pos {pos.x:F3} {pos.y:F3} {pos.z:F3}");
             }
             catch (Exception ex) { Log.ErrorOnce("grenades.throw", ex); }
         }
@@ -120,13 +108,13 @@ namespace Bliss.Features.Trajectories
         internal static GrenadeBody HeldBody(Player.BaseGrenadeHandsController hc, Item item)
         {
             GameObject prefab = null;
-            try { prefab = _prefabOf != null ? _prefabOf(hc)?.GrenadeItself?.gameObject : null; } catch { }
+            try { prefab = hc.GrenadePrefab?.GrenadeItself?.gameObject; } catch { }
             return BodyFor(item, prefab, false);
         }
 
         internal static float BehindWalls => _cfg.BehindWalls;
 
-        internal static Rigidbody BodyOf(Throwable t) => t != null && _bodyOf != null ? _bodyOf(t) : null;
+        internal static Rigidbody BodyOf(Throwable t) => t != null ? t.Rigidbody : null;
 
         private static float[] Arr(Vector3 v) => new[] { v.x, v.y, v.z };
         private static Vector3 Vec(float[] a, Vector3 fallback) => a != null && a.Length == 3 ? new Vector3(a[0], a[1], a[2]) : fallback;
@@ -227,13 +215,12 @@ namespace Bliss.Features.Trajectories
         {
             var g = th as EFT.Grenade;
             if (g == null) return null;
-            if (_plantedOf != null && _plantedOf(g)) return null;
+            if (g._isPlantedItem) return null;
             var item = g.WeaponSource;
             var l = new Live { Throwable = th, Grenade = g, Seen = Time.time, Fuse = 3.5f, ContactArm = -1f, Name = "GRENADE", Radius = 5f };
             if (item != null)
             {
-                float spent = _timeSpentOf != null ? _timeSpentOf(g) : 0f;
-                l.Fuse = Mathf.Max(0f, item.GetExplDelay - spent);
+                l.Fuse = Mathf.Max(0f, item.GetExplDelay - g._timeSpent);
                 l.ContactArm = item.MinTimeToContactExplode;
                 l.Radius = item.MaxExplosionDistance;
                 l.Name = NameOf(item.ThrowType);
@@ -345,12 +332,12 @@ namespace Bliss.Features.Trajectories
                 Color32 line = _cfg.ThrowLineColor;
                 DrawPath(l.Flown, line, 2f);
 
-                var rb = _bodyOf != null ? _bodyOf(l.Throwable) : null;
-                Vector3 end = pos;
-                if (rb != null && !rb.isKinematic && rb.velocity.sqrMagnitude > 0.04f && left > 0.02f)
+                var rb = l.Throwable.Rigidbody;
+                Vector3 end = pos, vel = rb != null && !rb.isKinematic ? (Vector3)rb.linearVelocity : Vector3.zero;
+                if (vel.sqrMagnitude > 0.04f && left > 0.02f)
                 {
                     float arm = l.ContactArm >= 0f ? Mathf.Max(0f, l.ContactArm - (now - l.Seen)) : -1f;
-                    GrenadeSim.Run(pos, rb.velocity, rb.angularVelocity, l.Body, left, arm, l.Thrower, l.Ahead);
+                    GrenadeSim.Run(pos, vel, rb.angularVelocity, l.Body, left, arm, l.Thrower, l.Ahead);
                     DrawPath(l.Ahead.Path, Fade(line, 0.8f), 1.8f);
                     if (_cfg.BounceDots) foreach (var b in l.Ahead.Bounces) _dots.Add(new Dot { P = b, R = 2.5f, C = line });
                     end = l.Ahead.End;

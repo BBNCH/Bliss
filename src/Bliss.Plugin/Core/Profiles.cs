@@ -2,8 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
+using System.Threading.Tasks;
 
 namespace Bliss.Core
 {
@@ -23,19 +22,6 @@ namespace Bliss.Core
 
         public static string Active { get; private set; } = "default";
 
-        private static readonly JsonSerializer _json = JsonSerializer.Create(new JsonSerializerSettings
-        {
-            Formatting = Formatting.Indented,
-            ObjectCreationHandling = ObjectCreationHandling.Replace,
-            ReferenceLoopHandling = ReferenceLoopHandling.Ignore,
-            Converters = { ColorHexConverter.Instance, new Newtonsoft.Json.Converters.StringEnumConverter() },
-            Error = (sender, e) =>
-            {
-                Log.Warn($"Profile: skipped '{e.ErrorContext.Path}': {e.ErrorContext.Error?.Message}");
-                e.ErrorContext.Handled = true;
-            },
-        });
-
         internal static void Init(string configDir)
         {
             _dir = Path.Combine(configDir, "Bliss", "profiles");
@@ -46,18 +32,10 @@ namespace Bliss.Core
                 var name = File.ReadAllText(_activeFile).Trim();
                 if (name.Length > 0) Active = name;
             }
-            try
-            {
-                var path = PathFor(Sanitize(Active));
-                if (File.Exists(path)) Log.Verbose = JObject.Parse(File.ReadAllText(path))["diagnostics"]?["Enabled"]?.Value<bool>() == true;
-            }
-            catch { }
             _switchFile = Path.Combine(configDir, "Bliss", "profile-switching.json");
             try
             {
-                if (File.Exists(_switchFile))
-                    using (var r = new JsonTextReader(new StringReader(File.ReadAllText(_switchFile))))
-                        Switching = _json.Deserialize<SwitchSettings>(r) ?? new SwitchSettings();
+                if (File.Exists(_switchFile)) Switching = Json.To<SwitchSettings>(JObject.Parse(File.ReadAllText(_switchFile)));
             }
             catch (Exception ex) { Log.Warn("Profile switching settings unreadable, defaults used (" + ex.Message + ")"); }
             if (Switching.Keep == null) Switching.Keep = new List<string>();
@@ -66,14 +44,7 @@ namespace Bliss.Core
 
         public static void SaveSwitching()
         {
-            try
-            {
-                using (var w = new StringWriter())
-                {
-                    _json.Serialize(w, Switching);
-                    WriteSafely(_switchFile, w.ToString(), backup: false);
-                }
-            }
+            try { WriteSafely(_switchFile, Json.From(Switching).ToString(), backup: false); }
             catch (Exception ex) { Log.ErrorOnce("profile.switching", ex); }
         }
 
@@ -105,15 +76,36 @@ namespace Bliss.Core
             catch (Exception ex) { Log.ErrorOnce("profile.switch:" + name, ex); return false; }
         }
 
-        public static string[] List() =>
-            Directory.GetFiles(_dir, "*.json").Select(Path.GetFileNameWithoutExtension).OrderBy(n => n).ToArray();
+        public static string[] List()
+        {
+            Finish();
+            return Directory.GetFiles(_dir, "*.json").Select(Path.GetFileNameWithoutExtension).OrderBy(n => n).ToArray();
+        }
+
+        private static Task _writing = Task.CompletedTask;
+
+        public static void AutoSave()
+        {
+            Finish();
+            string path = PathFor(Sanitize(Active));
+            var root = Snapshot();
+            _writing = Task.Run(() => WriteSafely(path, root.ToString(), backup: true));
+        }
+
+        private static void Finish()
+        {
+            var writing = _writing;
+            _writing = Task.CompletedTask;
+            try { writing.Wait(); }
+            catch (AggregateException ex) { Log.ErrorOnce("profile.save", ex.GetBaseException()); }
+        }
 
         public static void Save(string name = null)
         {
+            Finish();
             name = Sanitize(name ?? Active);
             WriteSafely(PathFor(name), Export(), backup: true);
             SetActive(name);
-            Log.Detail($"Saved profile '{name}'");
         }
 
         private static void WriteSafely(string path, string text, bool backup)
@@ -130,6 +122,7 @@ namespace Bliss.Core
             }
         }
 
+        // Backup when broken
         private static JObject Read(string name)
         {
             string path = PathFor(name), bak = path + ".bak";
@@ -154,13 +147,15 @@ namespace Bliss.Core
             catch (Exception ex) { Log.Warn($"Profile '{name}' backup is unreadable too ({ex.Message})"); return null; }
         }
 
-        public static string Export()
+        public static string Export() => Snapshot().ToString();
+
+        private static JObject Snapshot()
         {
             var root = new JObject();
             foreach (var f in FeatureRegistry.All)
                 if (f.Settings != null)
-                    root[f.Id] = JObject.FromObject(f.Settings, _json);
-            return root.ToString(Formatting.Indented);
+                    root[f.Id] = Json.From(f.Settings);
+            return root;
         }
 
         public static bool Import(string json, out string error)
@@ -201,16 +196,14 @@ namespace Bliss.Core
                 if (defaultsFirst)
                 {
                     var defaults = DefaultsOf(f.Settings.GetType());
-                    if (defaults != null)
-                        using (var reader = defaults.CreateReader()) _json.Populate(reader, f.Settings);
+                    if (defaults != null) Json.Populate(defaults, f.Settings);
                 }
-                if (obj == null) continue;
-                using (var reader = obj.CreateReader())
-                    _json.Populate(reader, f.Settings);
+                if (obj != null) Json.Populate(obj, f.Settings);
             }
             FeatureRegistry.NotifySettingsLoaded();
         }
 
+        // Moved settings
         private static readonly (string From, string To, string Key, string NewKey)[] Moves =
         {
             ("general", "fov", "OverrideFov", null), ("general", "fov", "FovKey", null), ("general", "fov", "Fov", null),
@@ -233,6 +226,7 @@ namespace Bliss.Core
             }
         }
 
+        // Old single aimbot bone
         private static void AimParts(JObject root)
         {
             if (!(root["aim"] is JObject aim)) return;
@@ -245,7 +239,7 @@ namespace Bliss.Core
         private static JObject DefaultsOf(Type t)
         {
             if (_defaults.TryGetValue(t, out var j)) return j;
-            try { j = JObject.FromObject(Activator.CreateInstance(t, true), _json); }
+            try { j = Json.From(Activator.CreateInstance(t, true)); }
             catch (Exception ex) { Log.Warn($"Profile: no defaults for {t.Name} ({ex.Message})"); j = null; }
             _defaults[t] = j;
             return j;
@@ -262,6 +256,7 @@ namespace Bliss.Core
 
         public static bool Rename(string newName)
         {
+            Finish();
             newName = Sanitize(newName);
             if (newName == Active || File.Exists(PathFor(newName))) return false;
             var old = PathFor(Active);
@@ -274,15 +269,9 @@ namespace Bliss.Core
             return true;
         }
 
-        public static JObject ToJson(object settings) => JObject.FromObject(settings, _json);
-
-        public static void Populate(JObject from, object settings)
-        {
-            using (var reader = from.CreateReader()) _json.Populate(reader, settings);
-        }
-
         public static void Load(string name = null)
         {
+            Finish();
             name = Sanitize(name ?? Active);
             var path = PathFor(name);
             var root = File.Exists(path) || File.Exists(path + ".bak") ? Read(name) : null;
@@ -307,6 +296,7 @@ namespace Bliss.Core
 
         public static bool Delete(string name)
         {
+            Finish();
             name = Sanitize(name);
             var path = PathFor(name);
             if (!File.Exists(path)) return false;

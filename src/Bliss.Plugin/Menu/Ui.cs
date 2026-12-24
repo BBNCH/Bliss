@@ -11,7 +11,7 @@ namespace Bliss.Menu
     {
         private enum PopupKind { None, Single, Multi, Color }
 
-        // Frame card state
+        // Frame and card state
         private MenuTheme T => MenuSystem.Theme;
         private string _card;
         private float _x, _w, _y, _startY;

@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Threading;
 using System.Threading.Tasks;
 using Bliss.Core;
 using Bliss.Game;
@@ -9,16 +8,16 @@ using Bliss.Menu;
 using Comfort.Common;
 using EFT;
 using EFT.InventoryLogic;
-using HarmonyLib;
-using UnityEngine;
+using SPTushonka.Reflection.Il2Cpp;
 
 namespace Bliss.Features.Fun
 {
-    [Phase(9)]
+    [Order(380)]
     public sealed class FunFeature : Feature
     {
         public sealed class Config
         {
+            public bool FoundInRaid;
             public bool IntoInventory = true;
             public int Count = 1;
         }
@@ -59,7 +58,6 @@ namespace Bliss.Features.Fun
                 }
                 list.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase));
                 _catalog = list;
-                Log.Detail($"Fun: {list.Count} spawnable items");
             }
             catch (Exception ex) { Log.ErrorOnce("fun.catalog", ex); }
         }
@@ -108,17 +106,23 @@ namespace Bliss.Features.Fun
                     items.Add(it);
                 }
 
+                if (_cfg.FoundInRaid)
+                    foreach (var it in items.SelectMany(i => i.GetAllItems())) it.SpawnedInSession = true;
+
                 var resources = items.SelectMany(it => it.GetAllItems()).SelectMany(it => it.Template.AllResources)
-                    .Where(r => !string.IsNullOrEmpty(r.path)).Distinct().ToList();
-                var load = Singleton<ObjectsFactory>.Instance.LoadBundlesAndCreatePools(ObjectsFactory.PoolsCategory.Raid,
-                    ObjectsFactory.AssemblyType.Local, resources, Diz.Jobs.JobYieldPriority.Immediate, null, CancellationToken.None);
-                await load;
-                if (load.IsFaulted) { Log.Error("Fun: bundles for " + name + " failed: " + load.Exception?.GetBaseException().Message); MenuSystem.Toast("Couldn't load " + name); return; }
+                    .Where(r => !string.IsNullOrEmpty(r?.path)).DistinctBy(r => (r.path, r.rcid)).ToIl2CppList();
+                try
+                {
+                    await Singleton<ObjectsFactory>.Instance.LoadBundlesAndCreatePools(ObjectsFactory.PoolsCategory.Raid, ObjectsFactory.AssemblyType.Local,
+                        resources, Diz.Jobs.JobYieldPriority.Immediate, null, Il2CppSystem.Threading.CancellationToken.None).AsManaged();
+                }
+                catch (Exception ex) { Log.Error("Fun: bundles for " + name + " failed: " + ex.GetBaseException().Message); MenuSystem.Toast("Couldn't load " + name); return; }
 
                 me = GameState.Local;
                 world = Singleton<GameWorld>.Instance;
                 if (me == null || world == null || !Allowed) return;
 
+                // One at a time
                 int picked = 0;
                 bool room = _cfg.IntoInventory;
                 foreach (var item in items)
@@ -136,7 +140,6 @@ namespace Bliss.Features.Fun
                 MenuSystem.Toast(!_cfg.IntoInventory ? "Spawned " + what
                     : picked == items.Count ? what + " added to your inventory"
                     : picked == 0 ? "No room: " + what + " is on the ground" : $"{picked} of {items.Count} in your inventory, the rest on the ground");
-                Log.Detail($"Fun: spawned {what} ({tpl}), {picked} picked up");
             }
             catch (Exception ex) { Log.ErrorOnce("fun.spawn", ex); MenuSystem.Toast("Spawning " + name + " failed (see log)"); }
             finally { _busy = false; }
@@ -151,10 +154,9 @@ namespace Bliss.Features.Fun
                 var ic = me.InventoryController;
                 var eq = ic?.Inventory?.Equipment;
                 if (eq == null) return false;
-                var place = ItemManipulator.QuickFindAppropriatePlace(item, ic, new CompoundItem[] { eq },
-                    (ItemManipulator.EMoveItemOrder)51, true);
+                var place = ItemManipulator.QuickFindAppropriatePlace(item, ic, eq.AsIl2CppEnumerable<CompoundItem>(), ItemManipulator.EMoveItemOrder.PickUp, true);
                 if (place.Failed) return false;
-                var result = await ic.TryRunNetworkTransaction(place, null);
+                var result = await ic.TryRunNetworkTransaction(place, null).AsManaged();
                 return result != null && result.Succeed;
             }
             catch (Exception ex) { Log.ErrorOnce("fun.pickup", ex); return false; }
@@ -170,12 +172,9 @@ namespace Bliss.Features.Fun
             if (me == null || world == null) return;
             try
             {
-                var proc = AccessTools.Property(world.GetType(), "ClientSynchronizableObjectLogicProcessor")?.GetValue(world);
-                var mgr = proc == null ? null : AccessTools.Field(proc.GetType(), "ServerAirdropManager")?.GetValue(proc);
-                if (mgr == null) { MenuSystem.Toast("No airdrops on this map (or they're off for this raid)"); return; }
+                if ((world as ClientGameWorld)?.ClientSynchronizableObjectLogicProcessor?.ServerAirdropManager == null) { MenuSystem.Toast("No airdrops on this map (or they're off for this raid)"); return; }
                 world.InitAirdrop(null, true, me.Position);
                 MenuSystem.Toast("Airdrop on the way");
-                Log.Detail("Fun: airdrop requested near " + me.Position);
             }
             catch (Exception ex) { Log.ErrorOnce("fun.airdrop", ex); MenuSystem.Toast("Airdrop failed (see log)"); }
         }
@@ -199,6 +198,8 @@ namespace Bliss.Features.Fun
                 ui.SliderInt("Count", ref _cfg.Count, 1, MaxCount);
                 ui.Tip("Straight into your rig, pockets or backpack");
                 ui.Toggle("Into inventory", ref _cfg.IntoInventory);
+                ui.Tip("Counts for quests that want found in raid items");
+                ui.Toggle("Found in raid", ref _cfg.FoundInRaid);
                 using (ui.Disabled(_busy || !Allowed))
                     if (ui.Button(_busy ? "Spawning..." : _cfg.IntoInventory ? "Spawn into inventory" : "Spawn near me")) Spawn();
             }

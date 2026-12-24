@@ -3,7 +3,7 @@ Shader "Bliss/ColorFilter"
     Properties
     {
         _MainTex ("Source", 2D) = "white" {}
-        _BloomTex ("Bloom", 2D) = "black" {}
+
         _Brightness ("Brightness", Float) = 1
         _Saturation ("Saturation", Float) = 1
         _Contrast ("Contrast", Float) = 1
@@ -37,7 +37,7 @@ Shader "Bliss/ColorFilter"
             {
                 float4 src = tex2D(_MainTex, SrcUv(i.uv));
                 float3 c = max(src.rgb, 0.0);
-                c += tex2D(_BloomTex, i.uv).rgb * _Bloom;
+                c += tex2D(_BloomTex, i.uv).rgb * _Bloom * (1.0 - saturate(c));
                 c *= _Brightness;
                 float l = Luma(c);
                 c = lerp(l.xxx, c, _Saturation);

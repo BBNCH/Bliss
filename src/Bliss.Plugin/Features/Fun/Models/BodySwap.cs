@@ -45,7 +45,7 @@ namespace Bliss.Features.Fun.Models
             {
                 var part = kv.Value != null ? PartFor(kv.Key, fit, firstPerson, seen) : null;
                 if (part == null) continue;
-                kv.Value.GetComponentsInChildren(true, _smrs);
+                Bridge.Find(kv.Value, true, _smrs);
                 foreach (var smr in _smrs) if (smr != null) Put(smr, part);
             }
         }
@@ -56,7 +56,7 @@ namespace Bliss.Features.Fun.Models
             {
                 var part = kv.Value != null ? PartFor(kv.Key, fit, firstPerson, seen) : null;
                 if (part == null) continue;
-                kv.Value.GetComponentsInChildren(true, _smrs);
+                Bridge.Find(kv.Value, true, _smrs);
                 foreach (var smr in _smrs)
                 {
                     if (smr == null) continue;

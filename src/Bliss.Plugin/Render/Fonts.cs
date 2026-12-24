@@ -1,5 +1,3 @@
-using System.Collections.Generic;
-using System.Reflection;
 using Bliss.Core;
 using TMPro;
 using UnityEngine;
@@ -40,8 +38,8 @@ namespace Bliss.Render
                 return;
             }
             var bitmap = Shader.Find("TextMeshPro/Bitmap") ?? Shader.Find("TextMeshPro/Mobile/Bitmap");
-            SetShaderRef("k_ShaderRef_MobileSDF", sdf);
-            if (bitmap != null) SetShaderRef("k_ShaderRef_MobileBitmap", bitmap);
+            ShaderUtilities.k_ShaderRef_MobileSDF = sdf;
+            if (bitmap != null) ShaderUtilities.k_ShaderRef_MobileBitmap = bitmap;
 
             for (int i = 0; i < Files.Length; i++)
             {
@@ -57,6 +55,7 @@ namespace Bliss.Render
 
                 asset.name = Files[i];
                 asset.material.shader = raster ? bitmap : sdf;
+                // Keep from unloading
                 asset.hideFlags = HideFlags.DontUnloadUnusedAsset;
                 asset.material.hideFlags = HideFlags.DontUnloadUnusedAsset;
                 if (asset.atlasTextures != null)
@@ -88,19 +87,18 @@ namespace Bliss.Render
             for (int i = 1; i < 4; i++)
                 if (_assets[i] == null) { _assets[i] = _assets[0]; _shadowMats[i] = _shadowMats[0]; }
 
+            // Inter for missing letters
             var px = _assets[(int)Weight.Pixel];
             if (px != null && _assets[0] != null)
-                px.fallbackFontAssetTable = new List<TMP_FontAsset> { _assets[0] };
+            {
+                var fallback = new Il2CppSystem.Collections.Generic.List<TMP_FontAsset>();
+                fallback.Add(_assets[0]);
+                px.fallbackFontAssetTable = fallback;
+            }
 
             Ready = _assets[0] != null;
             if (!Ready) Log.Info("No fonts available; text disabled");
-            else Log.Detail($"Fonts ready (Inter, {(_assets[(int)Weight.Icons] != null ? "Phosphor icons" : "no icons")}, " +
-                            $"{(px == null ? "no pixel font" : PixelIsBitmap ? "Silkscreen bitmap" : "Silkscreen SDF (no bitmap shader)")})");
         }
-
-        private static void SetShaderRef(string field, Shader shader) =>
-            typeof(ShaderUtilities).GetField(field, BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public)
-                ?.SetValue(null, shader);
 
         public static TMP_FontAsset Get(Weight w) => _assets[(int)w];
         public static Material ShadowMaterial(Weight w) => _shadowMats[(int)w];

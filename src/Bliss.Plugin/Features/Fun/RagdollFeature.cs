@@ -9,7 +9,7 @@ using UnityEngine;
 
 namespace Bliss.Features.Fun
 {
-    [Phase(9)]
+    [Order(350)]
     public sealed class RagdollFeature : Feature
     {
         public sealed class Config
@@ -80,8 +80,7 @@ namespace Bliss.Features.Fun
 
         private static bool Launch(Pending p)
         {
-            _bodies.Clear();
-            p.Victim.GetComponentsInChildren(false, _bodies);
+            Bridge.Find(p.Victim, false, _bodies);
             int moving = 0;
             foreach (var rb in _bodies) if (rb != null && !rb.isKinematic) moving++;
             if (moving < 5) return false;

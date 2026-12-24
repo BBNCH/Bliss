@@ -5,13 +5,14 @@ using Bliss.Core;
 using Bliss.Game;
 using Bliss.Menu;
 using EFT;
-using EFT.Animations;
+using EFT.CameraControl;
 using HarmonyLib;
+using SPTushonka.Reflection.Patching;
 using UnityEngine;
 
 namespace Bliss.Features.Cameras
 {
-    [Phase(4)]
+    [Order(60)]
     public sealed class FovFeature : Feature
     {
         public sealed class Config
@@ -33,36 +34,13 @@ namespace Bliss.Features.Cameras
         private const float ScopeFov = 35f;
         private const float MaxFov = 179f;
 
-        private static MethodInfo _onFovChange, _calcScale, _setScale;
-        private static AccessTools.FieldRef<Player, float> _compensated;
-
         public override void Init()
         {
-            try
-            {
-                var cm = typeof(EFT.CameraControl.CameraManager);
-                var setFov = AccessTools.Method(cm, "SetFov");
-                if (setFov == null) Log.Error("FOV: CameraManager.SetFov not found");
-                else Plugin.Harmony.Patch(setFov, prefix: new HarmonyMethod(typeof(FovFeature), nameof(SetFovPrefix)));
-                var applyFov = AccessTools.Method(cm, "ApplyFoV");
-                if (applyFov == null) Log.Error("FOV: CameraManager.ApplyFoV not found");
-                else Plugin.Harmony.Patch(applyFov, prefix: new HarmonyMethod(typeof(FovFeature), nameof(ApplyFovPrefix)));
-                _onFovChange = AccessTools.Method(typeof(ProceduralWeaponAnimation), "OnFovChange");
-            }
-            catch (Exception ex) { Log.ErrorOnce("fov.patch", ex); }
-
-            try
-            {
-                _compensated = AccessTools.FieldRefAccess<Player, float>("_ribcageScaleCompensated");
-                _calcScale = AccessTools.Method(typeof(Player), "CalculateScaleValueByFov");
-                _setScale = AccessTools.Method(typeof(Player), "SetCompensationScale");
-                if (_calcScale == null || _setScale == null) Log.Error("FOV: Player hands scale methods not found");
-                else Plugin.Harmony.Patch(_calcScale, postfix: new HarmonyMethod(typeof(FovFeature), nameof(ScalePostfix)));
-                var shot = AccessTools.Method(typeof(Player.FirearmController), "AdjustShotVectors");
-                if (shot == null) Log.Error("FOV: FirearmController.AdjustShotVectors not found");
-                else Plugin.Harmony.Patch(shot, postfix: new HarmonyMethod(typeof(FovFeature), nameof(ShotPostfix)));
-            }
-            catch (Exception ex) { Log.ErrorOnce("fov.viewmodel.patch", ex); }
+            Hooks.Enable(new SetFovPatch());
+            Hooks.Enable(new SetFovNowPatch());
+            Hooks.Enable(new SettingPatch());
+            Hooks.Enable(new HandsPatch());
+            Hooks.Enable(new ShotPatch());
         }
 
         public override void ListActive(List<string> into)
@@ -75,7 +53,6 @@ namespace Bliss.Features.Cameras
         {
             Hotkey.Toggle(_cfg.FovKey, ref _cfg.OverrideFov, "Camera FOV");
             UpdateFov();
-            UpdateViewmodel();
         }
 
         // Camera FOV
@@ -91,14 +68,49 @@ namespace Bliss.Features.Cameras
             catch { return 75f; }
         }
 
-        private static void SetFovPrefix(ref float x)
+        private static float Wanted(float x)
         {
-            try
+            if (!FovActive || (Mathf.Abs(x - ScopeFov) < 0.01f && Scoped())) return x;
+            return Mathf.Clamp(x + CameraFov - SettingFov(), 20f, MaxFov);
+        }
+
+        private sealed class SetFovPatch : ModulePatch
+        {
+            protected override MethodBase GetTargetMethod() =>
+                AccessTools.Method(typeof(CameraManagerRs), nameof(CameraManagerRs.SetFov), new[] { typeof(float), typeof(float), typeof(bool) });
+
+            [PatchPrefix]
+            private static void Prefix(ref float x)
             {
-                if (!FovActive || (Mathf.Abs(x - ScopeFov) < 0.01f && Scoped())) return;
-                x = Mathf.Clamp(x + CameraFov - SettingFov(), 20f, MaxFov);
+                try { x = Wanted(x); }
+                catch { }
             }
-            catch { }
+        }
+
+        private sealed class SetFovNowPatch : ModulePatch
+        {
+            protected override MethodBase GetTargetMethod() =>
+                AccessTools.Method(typeof(CameraManagerRs), nameof(CameraManagerRs.SetFov), new[] { typeof(float) });
+
+            [PatchPrefix]
+            private static void Prefix(ref float targetFov)
+            {
+                try { if (Mathf.Abs(targetFov - CameraFov) > 0.01f) targetFov = Wanted(targetFov); }
+                catch { }
+            }
+        }
+
+        private sealed class SettingPatch : ModulePatch
+        {
+            protected override MethodBase GetTargetMethod() =>
+                AccessTools.Method(typeof(CameraManagerRs), nameof(CameraManagerRs._SetCamera_b__85_0));
+
+            [PatchPrefix]
+            private static void Prefix(ref int value)
+            {
+                try { if (FovActive) value = Mathf.Clamp(Mathf.RoundToInt(value + CameraFov - SettingFov()), 20, (int)MaxFov); }
+                catch { }
+            }
         }
 
         private static bool Scoped()
@@ -111,12 +123,6 @@ namespace Bliss.Features.Cameras
             catch { return true; }
         }
 
-        private static void ApplyFovPrefix(ref int fov)
-        {
-            try { if (FovActive) fov = Mathf.Clamp(Mathf.RoundToInt(fov + CameraFov - SettingFov()), 20, (int)MaxFov); }
-            catch { }
-        }
-
         private void UpdateFov()
         {
             float want = FovActive ? CameraFov : 0f;
@@ -126,17 +132,13 @@ namespace Bliss.Features.Cameras
             try
             {
                 var pwa = GameState.Local?.ProceduralWeaponAnimation;
-                if (pwa != null && pwa.IsAiming && _onFovChange != null) _onFovChange.Invoke(pwa, new object[] { Mathf.RoundToInt(SettingFov()) });
-                else EFT.CameraControl.CameraManager.Instance?.SetFov(SettingFov(), 0.25f, true);
+                if (pwa != null && pwa.IsAiming) pwa.OnFovChange(Mathf.RoundToInt(SettingFov()));
+                else CameraManager.Instance?.SetFov(SettingFov(), 0.25f, true);
             }
             catch (Exception ex) { Log.ErrorOnce("fov.camera", ex); }
         }
 
         // Viewmodel FOV
-
-        private static float _gameFov = -1f;
-        private float _scaleApplied = float.NaN;
-        private Player _player;
 
         private static bool ViewmodelActive => _cfg.OverrideViewmodel && GameState.InRaid && !GameState.Panic && !ThirdPersonFeature.Active && !FreeCamFeature.Active;
 
@@ -148,53 +150,58 @@ namespace Bliss.Features.Cameras
             return Mathf.Clamp(s, 0.05f, 10f);
         }
 
-        private static void ScalePostfix(Player __instance, float fov)
+        private static bool _handsOurs;
+
+        private sealed class HandsPatch : ModulePatch
         {
-            try
+            protected override MethodBase GetTargetMethod() => AccessTools.DeclaredMethod(typeof(Player), nameof(Player.EnqueueLocalSceneFovPlayer));
+
+            [PatchPostfix]
+            private static void Postfix(Player player)
             {
-                if (!__instance.IsYourPlayer) return;
-                _gameFov = fov;
-                if (ViewmodelActive && _compensated != null) _compensated(__instance) = ViewmodelScale();
+                try
+                {
+                    if (!Bridge.Same(player, GameState.Local)) return;
+                    bool ours = ViewmodelActive;
+                    if (!ours && !_handsOurs) return;
+                    _handsOurs = ours;
+                    if (ours)
+                    {
+                        float s = ViewmodelScale();
+                        player._ribcageScaleCompensated = player.RibcageScaleCurrentTarget = s;
+                        player.ProceduralWeaponAnimation.SetFovParams(s);
+                    }
+                    player.RibcageScaleCurrent = player.RibcageScaleCurrentTarget;
+                }
+                catch (Exception ex) { Log.ErrorOnce("fov.hands", ex); }
             }
-            catch { }
         }
 
-        private void UpdateViewmodel()
+        private sealed class ShotPatch : ModulePatch
         {
-            var me = GameState.InRaid ? GameState.Local : null;
-            if (!ReferenceEquals(me, _player)) { _player = me; _scaleApplied = float.NaN; }
-            if (me == null || _compensated == null || _calcScale == null || _setScale == null) return;
-            try
-            {
-                if (me.HandsController == null || me.ProceduralWeaponAnimation == null) return;
-                float want = ViewmodelActive ? ViewmodelScale() : -1f;
-                if (Mathf.Approximately(want, _scaleApplied)) return;
-                _scaleApplied = want;
-                float before = _compensated(me);
-                _calcScale.Invoke(me, new object[] { _gameFov > 0f ? _gameFov : SettingFov() });
-                if (Mathf.Approximately(me.RibcageScaleCurrentTarget, before)) _setScale.Invoke(me, new object[] { true });
-            }
-            catch (Exception ex) { Log.ErrorOnce("fov.viewmodel", ex); }
-        }
+            protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(Player.FirearmController), nameof(Player.FirearmController.AdjustShotVectors));
 
-        private static void ShotPostfix(Player.FirearmController __instance, ref Vector3 position)
-        {
-            try
+            [PatchPostfix]
+            private static void Postfix(Player.FirearmController __instance, ref UnityEngine.Vector3 position)
             {
-                var me = GameState.Local;
-                if (me == null || !ReferenceEquals(me.HandsController, __instance)) return;
-                float s = me.RibcageScaleCurrent;
-                if (s <= 1.001f) return;
-                var self = __instance.HandsHierarchy?.Self;
-                var fp = __instance.CurrentFireport?.Original;
-                if (self == null || fp == null) return;
-                Vector3 drawn = fp.position;
-                Vector3 local = self.InverseTransformPoint(drawn);
-                local.z /= s;
-                Vector3 real = self.TransformPoint(local);
-                if ((position - drawn).sqrMagnitude < (position - real).sqrMagnitude) position += real - drawn;
+                try
+                {
+                    var me = GameState.Local;
+                    if (me == null || !ReferenceEquals(me.HandsController, __instance)) return;
+                    var self = __instance.HandsHierarchy?.Self;
+                    var fp = __instance.CurrentFireport?.Original;
+                    if (self == null || fp == null) return;
+                    float s = self.localScale.z;
+                    if (s <= 1.001f) return;
+                    Vector3 from = position;
+                    Vector3 drawn = fp.position;
+                    Vector3 local = self.InverseTransformPoint(drawn);
+                    local.z /= s;
+                    Vector3 real = self.TransformPoint(local);
+                    if ((from - drawn).sqrMagnitude < (from - real).sqrMagnitude) position = from + real - drawn;
+                }
+                catch (Exception ex) { Log.ErrorOnce("fov.shot", ex); }
             }
-            catch { }
         }
 
         // Menu

@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using UnityEngine;
 
 namespace Bliss.Features.Trajectories
@@ -12,8 +13,8 @@ namespace Bliss.Features.Trajectories
         public bool Rolls = true;
         public float Bounciness;
         public float Friction = 0.6f;
-        public PhysicMaterialCombine BounceCombine = PhysicMaterialCombine.Average;
-        public PhysicMaterialCombine FrictionCombine = PhysicMaterialCombine.Average;
+        public PhysicsMaterialCombine BounceCombine = PhysicsMaterialCombine.Average;
+        public PhysicsMaterialCombine FrictionCombine = PhysicsMaterialCombine.Average;
         public bool FromGame;
         public bool Live;
 
@@ -25,8 +26,8 @@ namespace Bliss.Features.Trajectories
             if (rb != null)
             {
                 b.Mass = Mathf.Max(0.01f, rb.mass);
-                b.Drag = rb.drag;
-                b.AngularDrag = rb.angularDrag;
+                b.Drag = rb.linearDamping;
+                b.AngularDrag = rb.angularDamping;
                 b.FromGame = true;
             }
             Collider col = null;
@@ -78,7 +79,7 @@ namespace Bliss.Features.Trajectories
             public void Clear() { Path.Clear(); Bounces.Clear(); End = default; EndTime = 0f; Rested = false; Contact = false; }
         }
 
-        private static readonly RaycastHit[] _hits = new RaycastHit[16];
+        private static readonly Il2CppStructArray<RaycastHit> _hits = new Il2CppStructArray<RaycastHit>(16);
         private static int _mask = -1;
         private const float Skin = 0.004f;
 
@@ -202,36 +203,36 @@ namespace Bliss.Features.Trajectories
             return found;
         }
 
-        private static void Combine(GrenadeBody b, PhysicMaterial other, out float bounce, out float friction)
+        private static void Combine(GrenadeBody b, PhysicsMaterial other, out float bounce, out float friction)
         {
             float ob = 0f, of = 0.6f;
-            var obm = PhysicMaterialCombine.Average;
-            var ofm = PhysicMaterialCombine.Average;
+            var obm = PhysicsMaterialCombine.Average;
+            var ofm = PhysicsMaterialCombine.Average;
             if (other != null) { ob = other.bounciness; of = other.dynamicFriction; obm = other.bounceCombine; ofm = other.frictionCombine; }
             bounce = Mathf.Clamp01(Mix(b.Bounciness, ob, Pick(b.BounceCombine, obm)));
             friction = Mathf.Max(0f, Mix(b.Friction, of, Pick(b.FrictionCombine, ofm)));
         }
 
-        private static int Priority(PhysicMaterialCombine m)
+        private static int Priority(PhysicsMaterialCombine m)
         {
             switch (m)
             {
-                case PhysicMaterialCombine.Minimum: return 1;
-                case PhysicMaterialCombine.Multiply: return 2;
-                case PhysicMaterialCombine.Maximum: return 3;
+                case PhysicsMaterialCombine.Minimum: return 1;
+                case PhysicsMaterialCombine.Multiply: return 2;
+                case PhysicsMaterialCombine.Maximum: return 3;
                 default: return 0;
             }
         }
 
-        private static PhysicMaterialCombine Pick(PhysicMaterialCombine a, PhysicMaterialCombine b) => Priority(a) >= Priority(b) ? a : b;
+        private static PhysicsMaterialCombine Pick(PhysicsMaterialCombine a, PhysicsMaterialCombine b) => Priority(a) >= Priority(b) ? a : b;
 
-        private static float Mix(float a, float b, PhysicMaterialCombine m)
+        private static float Mix(float a, float b, PhysicsMaterialCombine m)
         {
             switch (m)
             {
-                case PhysicMaterialCombine.Minimum: return Mathf.Min(a, b);
-                case PhysicMaterialCombine.Multiply: return a * b;
-                case PhysicMaterialCombine.Maximum: return Mathf.Max(a, b);
+                case PhysicsMaterialCombine.Minimum: return Mathf.Min(a, b);
+                case PhysicsMaterialCombine.Multiply: return a * b;
+                case PhysicsMaterialCombine.Maximum: return Mathf.Max(a, b);
                 default: return 0.5f * (a + b);
             }
         }

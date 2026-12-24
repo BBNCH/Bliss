@@ -55,7 +55,6 @@ namespace Bliss.Render
         private static DrawLayer _layer;
 
         public static bool Available => _layer != null;
-        public static int SegmentCount { get; private set; }
 
         internal static void Init()
         {
@@ -142,7 +141,7 @@ namespace Bliss.Render
             Line(p - Vector3.forward * size, p + Vector3.forward * size, color, widthPx, hiddenAlpha);
         }
 
-        // The 2D pass
+        // 2D pass
 
         private static Matrix4x4 _view, _proj;
         private static Rect _px;
@@ -153,7 +152,6 @@ namespace Bliss.Render
 
         internal static void Draw()
         {
-            SegmentCount = 0;
             ReportBroken();
             var cam = GameCamera.Current;
             if (_layer == null || cam == null || Runs.Count == 0) return;
@@ -188,7 +186,6 @@ namespace Bliss.Render
                 {
                     for (int i = 0; i < r.Count; i++) _stroke.Add(Project(Pts[r.Start + i]));
                     Emit(_stroke, true, r.Color, r.Width, false);
-                    SegmentCount += r.Count;
                     _stroke.Clear();
                     return;
                 }
@@ -214,7 +211,6 @@ namespace Bliss.Render
                     if (t > t0 && t < t1) AddPoint(Vector3.LerpUnclamped(a, b, t), test, r);
                 }
                 AddPoint(Vector3.LerpUnclamped(a, b, t1), test, r);
-                SegmentCount++;
 
                 if (t1 < 1f) Flush(r);
             }
@@ -248,7 +244,7 @@ namespace Bliss.Render
             _stroke.Clear();
         }
 
-        // Smoothing scope lens
+        // Smoothing and scope lens
 
         private static readonly List<Vector2> _smooth = new List<Vector2>(512);
         private static readonly List<Vector2> _piece = new List<Vector2>(256);

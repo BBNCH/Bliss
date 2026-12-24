@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Bliss.Core;
 using TMPro;
 using UnityEngine;
 
@@ -15,9 +16,6 @@ namespace Bliss.Render
 
         public static DrawLayer Default { get; private set; }
         public static DrawLayer Current { get; private set; }
-
-        public static int TotalVertices { get; private set; }
-        public static int TotalLabels { get; private set; }
 
         public static DrawLayer Create(string name, int order)
         {
@@ -44,16 +42,12 @@ namespace Bliss.Render
         internal static void EndAll()
         {
             SetOwner("");
-            int verts = 0, labels = 0;
-            foreach (var l in _all) { l.End(); verts += l.VertexCount; labels += l.LabelsUsed; }
-            TotalVertices = verts;
-            TotalLabels = labels;
+            foreach (var l in _all) l.End();
             Current = Default;
             ReportBad();
         }
 
         // Broken positions
-
         private const float Limit = 1e6f;
         private static string _owner = "";
         private static readonly Dictionary<string, int> _badBy = new Dictionary<string, int>();
@@ -139,6 +133,14 @@ namespace Bliss.Render
             public TextMeshProUGUI Tmp;
             public RectTransform Rect;
             public bool Active;
+
+            public TMP_FontAsset Font;
+            public Material Mat;
+            public string Text;
+            public float Size;
+            public TextAlignmentOptions? Align;
+            public long Rgba = long.MinValue;
+            public Vector2? At;
         }
 
         public string Name { get; }
@@ -159,9 +161,6 @@ namespace Bliss.Render
 
         public Vector2 Offset { get; set; }
 
-        public int VertexCount { get; private set; }
-        public int LabelsUsed => _labelsUsed;
-
         internal readonly List<Vector3> V = new List<Vector3>(1024);
         internal readonly List<Color32> C = new List<Color32>(1024);
         internal readonly List<int> I = new List<int>(2048);
@@ -169,7 +168,7 @@ namespace Bliss.Render
         private RectTransform _root, _shapes, _images, _text;
         private readonly List<ImageBatch> _imageBatches = new List<ImageBatch>();
         private readonly List<Chunk> _chunks = new List<Chunk>();
-        private int _chunkUsed, _flushedVerts, _checked;
+        private int _chunkUsed, _checked;
         private bool _hasBad;
 
         internal readonly List<Label> Labels = new List<Label>(32);
@@ -212,9 +211,9 @@ namespace Bliss.Render
 
         private static RectTransform NewRect(string name, Transform parent)
         {
-            var go = new GameObject(name, typeof(RectTransform));
+            var go = new GameObject(name);
             go.layer = parent.gameObject.layer;
-            var rt = (RectTransform)go.transform;
+            var rt = go.AddComponent<RectTransform>();
             rt.SetParent(parent, false);
             Pin(rt);
             return rt;
@@ -234,7 +233,6 @@ namespace Bliss.Render
             _checked = 0;
             _hasBad = false;
             _chunkUsed = 0;
-            _flushedVerts = 0;
             _labelsUsed = 0;
             foreach (var b in _imageBatches) { b.V.Clear(); b.C.Clear(); b.UV.Clear(); b.I.Clear(); }
             Clip = null;
@@ -251,7 +249,6 @@ namespace Bliss.Render
                 c.Renderer.SetMesh(c.Mesh);
                 c.HasContent = false;
             }
-            VertexCount = _flushedVerts;
             FlushImages();
 
             for (int i = _labelsUsed; i < Labels.Count; i++)
@@ -337,13 +334,12 @@ namespace Bliss.Render
 
             var chunk = GetChunk(_chunkUsed++);
             chunk.Mesh.Clear();
-            chunk.Mesh.SetVertices(V);
-            chunk.Mesh.SetColors(C);
-            chunk.Mesh.SetTriangles(I, 0, false);
+            chunk.Mesh.Vertices(V);
+            chunk.Mesh.Colors(C);
+            chunk.Mesh.Triangles(I);
             chunk.Renderer.SetMesh(chunk.Mesh);
             chunk.HasContent = true;
 
-            _flushedVerts += V.Count;
             V.Clear(); C.Clear(); I.Clear();
             _checked = 0;
         }
@@ -416,10 +412,10 @@ namespace Bliss.Render
                     b.Renderer.SetTexture(b.Texture);
                 }
                 b.Mesh.Clear();
-                b.Mesh.SetVertices(b.V);
-                b.Mesh.SetColors(b.C);
-                b.Mesh.SetUVs(0, b.UV);
-                b.Mesh.SetTriangles(b.I, 0, false);
+                b.Mesh.Vertices(b.V);
+                b.Mesh.Colors(b.C);
+                b.Mesh.Uvs(b.UV);
+                b.Mesh.Triangles(b.I);
                 b.Renderer.SetMesh(b.Mesh);
                 b.HasContent = true;
             }

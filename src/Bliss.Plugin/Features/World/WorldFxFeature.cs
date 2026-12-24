@@ -9,7 +9,7 @@ using UnityEngine.Rendering;
 
 namespace Bliss.Features.World
 {
-    [Phase(10)]
+    [Order(410)]
     public sealed class WorldFxFeature : Feature
     {
         public sealed class Particles
@@ -146,6 +146,7 @@ namespace Bliss.Features.World
             public GameObject Go;
             public ParticleSystem Ps;
             public Material Mat;
+            public Texture2D Life;
             public int Sig;
         }
 
@@ -200,7 +201,7 @@ namespace Bliss.Features.World
                 if (Time.time >= _nextRoof)
                 {
                     _nextRoof = Time.time + 0.5f;
-                    _covered = Physics.Raycast(eye + Vector3.up * 0.3f, Vector3.up, 40f, GameState.LineOfSightMask);
+                    _covered = Physics.Raycast(eye + Vector3.up * 0.3f, Vector3.up, 40f, GameState.LineOfSightMask, QueryTriggerInteraction.Ignore);
                 }
 
                 for (int i = 0; i < Specs.Length; i++)
@@ -270,10 +271,6 @@ namespace Bliss.Features.World
                 rot.z = new ParticleSystem.MinMaxCurve(-spec.Spin * Mathf.Deg2Rad, spec.Spin * Mathf.Deg2Rad);
             }
 
-            var col = ps.colorOverLifetime;
-            col.enabled = true;
-            col.color = new ParticleSystem.MinMaxGradient(PulseGradient(spec.Pulse));
-
             if (spec.Falling)
             {
                 var c = ps.collision;
@@ -292,6 +289,8 @@ namespace Bliss.Features.World
             mat.SetFloat("_Boost", spec.Boost);
             mat.SetFloat("_Soft", spec.Look == Look.Glow ? 2.2f : 1.4f);
             mat.SetFloat("_Shape", spec.Shape);
+            var life = LifeTint.Bake(LifeTint.Alpha(spec.Pulse));
+            LifeTint.Use(mat, life);
 
             var r = go.GetComponent<ParticleSystemRenderer>();
             r.material = mat;
@@ -300,9 +299,8 @@ namespace Bliss.Features.World
             r.receiveShadows = false;
             r.sortMode = ParticleSystemSortMode.None;
             r.maxParticleSize = 0.2f;
-
-            Log.Detail("World effects: " + spec.Name + " particles on");
-            return new Live { Go = go, Ps = ps, Mat = mat };
+            LifeTint.Streams(r);
+            return new Live { Go = go, Ps = ps, Mat = mat, Life = life };
         }
 
         private static void Configure(Live live, Spec spec, Particles set, bool paused, Vector3 eye)
@@ -340,16 +338,6 @@ namespace Bliss.Features.World
             }
         }
 
-        private static Gradient PulseGradient(float[] alpha)
-        {
-            int n = Mathf.Clamp(alpha.Length, 2, 8);
-            var a = new GradientAlphaKey[n];
-            for (int i = 0; i < n; i++) a[i] = new GradientAlphaKey(alpha[i], i / (float)(n - 1));
-            var g = new Gradient();
-            g.SetKeys(new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) }, a);
-            return g;
-        }
-
         private void Kill(int i)
         {
             var live = _live[i];
@@ -357,25 +345,23 @@ namespace Bliss.Features.World
             _live[i] = null;
             if (live.Go != null) UnityEngine.Object.Destroy(live.Go);
             if (live.Mat != null) UnityEngine.Object.Destroy(live.Mat);
+            if (live.Life != null) UnityEngine.Object.Destroy(live.Life);
         }
 
         // Screen filter
 
+        private static readonly int BloomA = Shader.PropertyToID("_BlissBloomA"), BloomB = Shader.PropertyToID("_BlissBloomB"),
+            BloomTex = Shader.PropertyToID("_BloomTex"), BlurDir = Shader.PropertyToID("_BlurDir"), FlipSrc = Shader.PropertyToID("_FlipSrc");
+
         private Material _filterMat;
         private ScreenPasses.Pass _filterPass;
-        private bool _bloomMissing;
 
         private void UpdateFilter(Camera cam, bool want)
         {
             try
             {
-                if (!want || !Shaders()) { ScreenPasses.Set(cam, ScreenPasses.Filter, null); return; }
-                if (_filterMat == null)
-                {
-                    _filterMat = new Material(_filterShader) { name = "Bliss.ColorFilter", hideFlags = HideFlags.DontSave };
-                    _bloomMissing = _filterMat.passCount < 3;
-                    Log.Detail("World effects: screen filter on camera '" + cam.name + "'" + (_bloomMissing ? " (bundle has no bloom yet)" : ""));
-                }
+                if (!want || !Shaders()) return;
+                if (_filterMat == null) _filterMat = new Material(_filterShader) { name = "Bliss.ColorFilter", hideFlags = HideFlags.DontSave };
                 if (_filterPass == null) _filterPass = FilterPass;
 
                 _filterMat.SetFloat("_Brightness", Mathf.Clamp(_cfg.Brightness, 25f, 200f) / 100f);
@@ -387,45 +373,31 @@ namespace Bliss.Features.World
                 _filterMat.SetFloat("_TintStrength", Mathf.Clamp01(_cfg.TintStrength / 100f));
                 _filterMat.SetFloat("_Vignette", Mathf.Clamp01(_cfg.Vignette / 100f) * 0.85f);
                 _filterMat.SetFloat("_Grain", Mathf.Clamp01(_cfg.Grain / 100f) * 0.35f);
-                _filterMat.SetFloat("_Bloom", Mathf.Clamp(_cfg.Bloom, 0f, 200f) / 100f * 1.5f);
+                _filterMat.SetFloat("_Bloom", _cfg.Bloom < 0.5f ? 0f : Mathf.Clamp(_cfg.Bloom, 0f, 200f) / 100f * 1.5f);
                 _filterMat.SetVector("_UvRect", new Vector4(1f, 1f, 0f, 0f));
-                ScreenPasses.Set(cam, ScreenPasses.Filter, _filterPass);
+                ScreenPasses.Main.Set(ScreenPasses.Filter, _filterPass);
             }
-            catch (Exception ex) { Log.ErrorOnce("worldfx.filter", ex); ScreenPasses.Set(cam, ScreenPasses.Filter, null); }
+            catch (Exception ex) { Log.ErrorOnce("worldfx.filter", ex); }
         }
 
-        private void FilterPass(RenderTexture src, RenderTexture dst, bool flip)
+        private void FilterPass(CommandBuffer cmd, RenderTargetIdentifier src, RenderTargetIdentifier dst, RenderTextureDescriptor size, bool flip)
         {
-            _filterMat.SetFloat("_FlipSrc", flip ? 1f : 0f);
-            if (_bloomMissing || _cfg.Bloom < 0.5f)
-            {
-                _filterMat.SetTexture("_BloomTex", Texture2D.blackTexture);
-                ScreenPasses.Blit(src, dst, _filterMat, 0);
-                return;
-            }
-            var d = src.descriptor;
-            d.width = Mathf.Max(1, d.width / 4);
-            d.height = Mathf.Max(1, d.height / 4);
-            d.depthBufferBits = 0;
-            d.msaaSamples = 1;
-            var a = RenderTexture.GetTemporary(d);
-            var b = RenderTexture.GetTemporary(d);
-            try
-            {
-                Graphics.Blit(src, a, _filterMat, 1);
-                _filterMat.SetVector("_BlurDir", new Vector4(1.5f / d.width, 0f, 0f, 0f));
-                Graphics.Blit(a, b, _filterMat, 2);
-                _filterMat.SetVector("_BlurDir", new Vector4(0f, 1.5f / d.height, 0f, 0f));
-                Graphics.Blit(b, a, _filterMat, 2);
-                _filterMat.SetTexture("_BloomTex", a);
-                ScreenPasses.Blit(src, dst, _filterMat, 0);
-            }
-            finally
-            {
-                _filterMat.SetTexture("_BloomTex", Texture2D.blackTexture);
-                RenderTexture.ReleaseTemporary(a);
-                RenderTexture.ReleaseTemporary(b);
-            }
+            cmd.SetGlobalFloat(FlipSrc, flip ? 1f : 0f);
+            if (_cfg.Bloom < 0.5f) { cmd.Blit(src, dst, _filterMat, 0); return; }
+
+            size.width = Mathf.Max(1, size.width / 4);
+            size.height = Mathf.Max(1, size.height / 4);
+            cmd.GetTemporaryRT(BloomA, size, FilterMode.Bilinear);
+            cmd.GetTemporaryRT(BloomB, size, FilterMode.Bilinear);
+            cmd.Blit(src, BloomA, _filterMat, 1);
+            cmd.SetGlobalVector(BlurDir, new Vector4(1.5f / size.width, 0f, 0f, 0f));
+            cmd.Blit(BloomA, BloomB, _filterMat, 2);
+            cmd.SetGlobalVector(BlurDir, new Vector4(0f, 1.5f / size.height, 0f, 0f));
+            cmd.Blit(BloomB, BloomA, _filterMat, 2);
+            cmd.SetGlobalTexture(BloomTex, BloomA);
+            cmd.Blit(src, dst, _filterMat, 0);
+            cmd.ReleaseTemporaryRT(BloomA);
+            cmd.ReleaseTemporaryRT(BloomB);
         }
 
         // Menu

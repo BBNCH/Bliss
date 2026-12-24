@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using Bliss.Core;
 using Bliss.Features.Hud;
 using Bliss.Game;
@@ -8,12 +9,13 @@ using Bliss.Render;
 using EFT;
 using EFT.Ballistics;
 using HarmonyLib;
+using SPTushonka.Reflection.Patching;
 using TMPro;
 using UnityEngine;
 
 namespace Bliss.Features.Combat
 {
-    [Phase(8)]
+    [Order(220)]
     public sealed class CombatFeedbackFeature : Feature
     {
         public sealed class Config
@@ -51,14 +53,7 @@ namespace Bliss.Features.Combat
 
         public override void Init()
         {
-            try
-            {
-                var m = AccessTools.Method(typeof(Player), "ApplyShot");
-                if (m == null) Log.Error("Combat: Player.ApplyShot not found");
-                else Plugin.Harmony.Patch(m, prefix: new HarmonyMethod(typeof(CombatFeedbackFeature), nameof(ShotPrefix)),
-                    postfix: new HarmonyMethod(typeof(CombatFeedbackFeature), nameof(ShotPostfix)));
-            }
-            catch (Exception ex) { Log.ErrorOnce("combat.patch", ex); }
+            Hooks.Enable(new ShotPatch());
             try { Player.OnPlayerDeadStatic += OnDeath; }
             catch (Exception ex) { Log.ErrorOnce("combat.death", ex); }
             MakeSounds();
@@ -82,32 +77,39 @@ namespace Bliss.Features.Combat
             return sum;
         }
 
-        private static void ShotPrefix(Player __instance, DamageInfo damageInfo, out HitState __state)
+        private sealed class ShotPatch : ModulePatch
         {
-            __state = default;
-            if (!_cfg.HitMarkers && !_cfg.DamageNumbers && !_cfg.HitSound) return;
-            try
-            {
-                var me = GameState.Local;
-                if (me == null || ReferenceEquals(__instance, me) || !ReferenceEquals(damageInfo.Player?.iPlayer, me)) return;
-                var hc = __instance.HealthController;
-                if (hc == null || !hc.IsAlive) return;
-                __state = new HitState { Valid = true, Before = TotalHealth(hc) };
-            }
-            catch (Exception ex) { Log.ErrorOnce("combat.hit.pre", ex); }
-        }
+            protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(Player), nameof(Player.ApplyShot));
 
-        private static void ShotPostfix(Player __instance, DamageInfo damageInfo, EBodyPart bodyPartType, HitState __state)
-        {
-            if (!__state.Valid) return;
-            try
+            [PatchPrefix]
+            private static void Prefix(Player __instance, DamageInfo damageInfo, out HitState __state)
             {
-                var hc = __instance.HealthController;
-                float dealt = Mathf.Max(0f, __state.Before - TotalHealth(hc));
-                HitKind kind = !hc.IsAlive ? HitKind.Kill : dealt < 0.05f ? HitKind.Armor : bodyPartType == EBodyPart.Head ? HitKind.Head : HitKind.Body;
-                OnHit(__instance, damageInfo.HitPoint, dealt, kind);
+                __state = default;
+                if (!_cfg.HitMarkers && !_cfg.DamageNumbers && !_cfg.HitSound) return;
+                try
+                {
+                    var me = GameState.Local;
+                    if (me == null || ReferenceEquals(__instance, me) || !ReferenceEquals(damageInfo.Player?.iPlayer, me)) return;
+                    var hc = __instance.HealthController;
+                    if (hc == null || !hc.IsAlive) return;
+                    __state = new HitState { Valid = true, Before = TotalHealth(hc) };
+                }
+                catch (Exception ex) { Log.ErrorOnce("combat.hit.pre", ex); }
             }
-            catch (Exception ex) { Log.ErrorOnce("combat.hit.post", ex); }
+
+            [PatchPostfix]
+            private static void Postfix(Player __instance, DamageInfo damageInfo, EBodyPart bodyPartType, HitState __state)
+            {
+                if (!__state.Valid) return;
+                try
+                {
+                    var hc = __instance.HealthController;
+                    float dealt = Mathf.Max(0f, __state.Before - TotalHealth(hc));
+                    HitKind kind = !hc.IsAlive ? HitKind.Kill : dealt < 0.05f ? HitKind.Armor : bodyPartType == EBodyPart.Head ? HitKind.Head : HitKind.Body;
+                    OnHit(__instance, damageInfo.HitPoint, dealt, kind);
+                }
+                catch (Exception ex) { Log.ErrorOnce("combat.hit.post", ex); }
+            }
         }
 
         private static float _markerAt = -10f;
@@ -192,9 +194,8 @@ namespace Bliss.Features.Combat
             {
                 if (_audio == null)
                 {
-                    var host = Plugin.Instance != null ? Plugin.Instance.gameObject : null;
-                    if (host == null) return;
-                    _audio = host.AddComponent<AudioSource>();
+                    if (Runner.Instance == null) return;
+                    _audio = Runner.Instance.gameObject.AddComponent<AudioSource>();
                     _audio.playOnAwake = false;
                     _audio.spatialBlend = 0f;
                     _audio.ignoreListenerPause = true;

@@ -6,6 +6,8 @@ Shader "Bliss/Particle"
         _Soft ("Edge softness", Float) = 1.5
         _Boost ("Brightness boost", Float) = 1
         _Shape ("Shape", Float) = 0
+        _LifeTex ("Color over life", 2D) = "white" {}
+        _LifeOn ("Use color over life", Float) = 0
     }
     SubShader
     {
@@ -19,19 +21,21 @@ Shader "Bliss/Particle"
             CGPROGRAM
             #pragma vertex vert
             #pragma fragment frag
+            #pragma target 3.0
             #include "UnityCG.cginc"
+            #include "Life.cginc"
 
             float _Soft, _Boost, _Shape;
 
-            struct appdata { float4 vertex : POSITION; float4 color : COLOR; float2 uv : TEXCOORD0; };
+            struct appdata { float4 vertex : POSITION; float4 color : COLOR; float4 uv : TEXCOORD0; };
             struct v2f { float4 pos : SV_POSITION; float4 color : COLOR; float2 uv : TEXCOORD0; };
 
             v2f vert (appdata v)
             {
                 v2f o;
                 o.pos = UnityObjectToClipPos(v.vertex);
-                o.color = v.color;
-                o.uv = v.uv * 2.0 - 1.0;
+                o.color = v.color * Life(v.uv.zw);
+                o.uv = v.uv.xy * 2.0 - 1.0;
                 return o;
             }
 

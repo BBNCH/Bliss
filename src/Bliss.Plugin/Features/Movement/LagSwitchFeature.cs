@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using Bliss.Core;
 using Bliss.Features.Cameras;
 using Bliss.Features.Hud;
@@ -7,13 +8,15 @@ using Bliss.Game;
 using Bliss.Menu;
 using Bliss.Render;
 using EFT;
+using EFT.InputSystem;
 using HarmonyLib;
+using SPTushonka.Reflection.Patching;
 using TMPro;
 using UnityEngine;
 
 namespace Bliss.Features.Movement
 {
-    [Phase(8)]
+    [Order(300)]
     public sealed class LagSwitchFeature : Feature
     {
         public enum Mode { Hold, Toggle }
@@ -48,29 +51,33 @@ namespace Bliss.Features.Movement
         {
             OwnBody.Init();
             Overlay.BeforeDraw += Place;
-            Patch("Move", nameof(MovePrefix));
-            Patch("Jump", nameof(JumpPrefix));
-        }
-
-        private static void Patch(string method, string prefix)
-        {
-            try
-            {
-                var m = AccessTools.Method(typeof(Player), method);
-                if (m == null) { Log.Error("Lag switch: Player." + method + " not found"); return; }
-                Plugin.Harmony.Patch(m, prefix: new HarmonyMethod(typeof(LagSwitchFeature), prefix) { priority = Priority.First });
-            }
-            catch (Exception ex) { Log.ErrorOnce("lagswitch.patch." + method, ex); }
+            Hooks.Enable(new MovePatch());
+            Hooks.Enable(new JumpPatch());
         }
 
         private static bool Me(Player p) => Active && p != null && ReferenceEquals(p, GameState.Local);
 
-        private static void MovePrefix(Player __instance, ref Vector2 direction)
+        private sealed class MovePatch : ModulePatch
         {
-            if (Me(__instance)) direction = Vector2.zero;
+            protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(Player), nameof(Player.Move));
+
+            [PatchPrefix, HarmonyPriority(Priority.First)]
+            private static void Prefix(Player __instance, ref UnityEngine.Vector2 direction)
+            {
+                if (Me(__instance)) direction = Vector2.zero;
+            }
         }
 
-        private static bool JumpPrefix(Player __instance) => !Me(__instance);
+        private sealed class JumpPatch : ModulePatch
+        {
+            protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(MoveInputTranslator), nameof(MoveInputTranslator.TranslateCommand));
+
+            [PatchPrefix, HarmonyPriority(Priority.First)]
+            private static void Prefix(MoveInputTranslator __instance, ref ECommand command)
+            {
+                if (Active && command == ECommand.Jump && Me(__instance._controller)) command = ECommand.None;
+            }
+        }
 
         // Frame
 
@@ -117,16 +124,17 @@ namespace Bliss.Features.Movement
             if (_bodyShown) OwnBody.Keep();
         }
 
-        // Start stop
+        // Start and stop
 
         private void Start(Player me)
         {
             try
             {
-                var body = FindController(me);
+                var body = me.CharacterController;
+                var hull = body?.GetCollider();
                 _ghostGo = new GameObject("Bliss.LagGhost");
                 UnityEngine.Object.DontDestroyOnLoad(_ghostGo);
-                if (body != null) _ghostGo.layer = body.gameObject.layer;
+                if (hull != null) _ghostGo.layer = hull.gameObject.layer;
                 _ghostGo.transform.position = me.Position + Vector3.up * 0.05f;
 
                 _ghost = _ghostGo.AddComponent<CharacterController>();
@@ -139,7 +147,7 @@ namespace Bliss.Features.Movement
                 _ghost.skinWidth = body != null ? Mathf.Max(0.01f, body.skinWidth) : 0.04f;
                 _ghost.minMoveDistance = 0f;
 
-                if (body != null) Physics.IgnoreCollision(_ghost, body, true);
+                if (hull != null) Physics.IgnoreCollision(_ghost, hull, true);
                 foreach (var c in me.GetComponentsInChildren<Collider>(true))
                     if (c != null) Physics.IgnoreCollision(_ghost, c, true);
 
@@ -198,22 +206,7 @@ namespace Bliss.Features.Movement
             return false;
         }
 
-        private static CharacterController FindController(Player me)
-        {
-            try
-            {
-                var wrapper = me.CharacterController;
-                if (wrapper != null)
-                {
-                    var f = AccessTools.Field(wrapper.GetType(), "_characterController");
-                    if (f != null && f.GetValue(wrapper) is CharacterController cc && cc != null) return cc;
-                }
-            }
-            catch { }
-            return me.GetComponentInChildren<CharacterController>(true);
-        }
-
-        // The ghost
+        // Ghost
 
         private void Walk()
         {

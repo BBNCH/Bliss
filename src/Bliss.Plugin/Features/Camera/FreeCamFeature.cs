@@ -8,7 +8,7 @@ using UnityEngine;
 
 namespace Bliss.Features.Cameras
 {
-    [Phase(4)]
+    [Order(80)]
     public sealed class FreeCamFeature : Feature
     {
         public sealed class Config
@@ -46,7 +46,7 @@ namespace Bliss.Features.Cameras
         {
             OwnBody.Init();
             Overlay.BeforeDraw += Place;
-            UnityEngine.Camera.onPreCull += OnPreCull;
+            UnityEngine.Camera.onPreCull += (UnityEngine.Camera.CameraCallback)new Action<UnityEngine.Camera>(OnPreCull);
         }
 
         public override void Update()

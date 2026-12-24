@@ -1,6 +1,6 @@
 using System;
 using System.Collections.Generic;
-using Newtonsoft.Json.Linq;
+using Bliss.Core;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -16,14 +16,10 @@ namespace Bliss.Features.Fun.Models
             public Matrix4x4[] Poses;
             public Transform Root;
             public Bounds Bounds;
-            public int Triangles;
         }
 
-        public static bool Readable { get; set; }
-
         public Part Whole, Upper, Legs, Head, Arms, Empty;
-        public int Mapped, Named;
-        public string ModelMap = "", EftMap = "", Note = "";
+        public int Mapped;
         public readonly Transform[] HandBone = new Transform[2];
         public readonly Vector3[] HandPoint = new Vector3[2];
         public Sway Sway;
@@ -118,7 +114,6 @@ namespace Bliss.Features.Fun.Models
                 foreach (var b in smr.bones)
                     if (b != null && _eIndex.TryGetValue(b, out int bi)) eWeights[bi] = 1f;
             var ec = BoneChoice.Choose(eNames, _eParents, eWeights);
-            EftMap = ec.Describe(eNames);
             for (int s = 0; s < 2; s++) Anchor(ec, s);
 
             _bind = EftBind(body);
@@ -129,7 +124,6 @@ namespace Bliss.Features.Fun.Models
             if (_eHips == null) { error = "player hips not found"; return false; }
 
             var mc = BoneChoice.Choose(_a.Names, _a.Parents, _a.Weights);
-            ModelMap = mc.Describe(_a.Names);
             if (mc.Slot[BoneMap.Hips] < 0) { error = "no hips bone found"; return false; }
 
             Nodes();
@@ -146,7 +140,7 @@ namespace Bliss.Features.Fun.Models
             Head = MakePart("head", (a, b, c) => !_vFp[a] && H(a, b, c), null, id, _bind, _eHips);
             Legs = MakePart("legs", (a, b, c) => !_vFp[a] && !H(a, b, c) && L(a, b, c), null, id, _bind, _eHips);
             Upper = Legs == null ? Whole : MakePart("upper", (a, b, c) => !_vFp[a] && !H(a, b, c) && !L(a, b, c), null, id, _bind, _eHips);
-            Empty = new Part { Mesh = Own(new Mesh { name = "Bliss empty", bindposes = Whole.Poses }), Bones = Whole.Bones, Poses = Whole.Poses, Materials = new Material[0], Root = Whole.Root, Bounds = Whole.Bounds };
+            Empty = new Part { Mesh = Own(new Mesh { name = "Bliss empty", bindposes = Whole.Poses.ToGame() }), Bones = Whole.Bones, Poses = Whole.Poses, Materials = new Material[0], Root = Whole.Root, Bounds = Whole.Bounds };
             if (hands != null && hands.Count > 0) MakeArms(hands);
             return true;
         }
@@ -167,15 +161,6 @@ namespace Bliss.Features.Fun.Models
             if (n.sqrMagnitude > 1e-10f) centre += n.normalized * Mathf.Max(0.02f, len * 0.35f);
             HandBone[side] = hand;
             HandPoint[side] = hand.InverseTransformPoint(centre);
-        }
-
-        public string Describe()
-        {
-            string T(Part p) => p == null ? "none" : p.Triangles.ToString();
-            string named = Named > 0 ? $", {Named} bones on the game's own by name" : "";
-            int twists = 0;
-            foreach (var t in _twists) twists += t.Bones.Length - 1;
-            return $"body {T(Whole)} tris (upper {T(Upper)}, legs {T(Legs)}), head {T(Head)}, arms {T(Arms)}, {Sway?.Count ?? 0} swaying bones, {twists} twist bones{named}";
         }
 
         // Model nodes
@@ -353,7 +338,6 @@ namespace Bliss.Features.Fun.Models
             foreach (int i in _order)
             {
                 var same = _eByName.TryGetValue(Key(_a.Names[i]), out var sb) ? sb : null;
-                if (same != null) Named++;
                 if (has[i]) { _to[i] = same ?? eb[i]; continue; }
                 int l = leader[i], p = _a.Parents[i];
                 if (l >= 0 && has[l]) { _fit[i] = _fit[l]; _to[i] = same ?? eb[l]; continue; }
@@ -504,7 +488,7 @@ namespace Bliss.Features.Fun.Models
             _made.Add(go);
             var t = go.transform;
             t.SetParent(parent, false);
-            t.localPosition = local.GetColumn(3);
+            t.localPosition = (Vector3)local.GetColumn(3);
             t.localRotation = local.rotation;
             t.localScale = local.lossyScale;
             _bind[t] = pb * Matrix4x4.TRS(t.localPosition, t.localRotation, t.localScale);
@@ -737,6 +721,7 @@ namespace Bliss.Features.Fun.Models
                     if (_twists.Count > 0) Spread(o, cnt, fp);
                 }
 
+                // Mirrored winding
                 for (int prim = 0; prim < src.Triangles.Count; prim++)
                 {
                     var t = src.Triangles[prim];
@@ -754,12 +739,11 @@ namespace Bliss.Features.Fun.Models
 
         private void MakeArms(List<SkinnedMeshRenderer> hands)
         {
-            bool shared = true, same = true;
+            bool shared = true;
             foreach (var smr in hands)
                 foreach (var b in smr.bones)
-                    if (b != null) { if (!_bind.ContainsKey(b)) shared = false; if (!_eIndex.ContainsKey(b)) same = false; }
+                    if (b != null && !_bind.ContainsKey(b)) shared = false;
             bool own = _fpFingers[0] >= 30 && _fpFingers[1] >= 30;
-            string whose = own ? "author's first person arms" : "arms";
             bool Keep(int a, int b, int c)
             {
                 if (!_vArm[a] || !_vArm[b] || !_vArm[c]) return false;
@@ -769,7 +753,6 @@ namespace Bliss.Features.Fun.Models
             if (shared)
             {
                 Arms = MakePart("arms", Keep, null, Matrix4x4.identity, _bind, _eHips);
-                Note = whose + " on the body skeleton";
                 return;
             }
 
@@ -777,23 +760,10 @@ namespace Bliss.Features.Fun.Models
             var byName = new Dictionary<string, Transform>();
             foreach (var t in hb.Keys) if (t != null) byName[t.name] = t;
             Transform Map(Transform t) => t != null && byName.TryGetValue(t.name, out var h) ? h : null;
-            Transform common = null, check = null;
-            foreach (var t in _eBones)
-            {
-                if (!HasE(t) || Map(t) == null) continue;
-                if (common == null) common = t;
-                else if ((E(t) - E(common)).magnitude > _meter * 0.2f) { check = t; break; }
-            }
-            string where = same ? "the body skeleton with extra bones" : "their own skeleton";
-            if (common == null) { Note = whose + " skeleton has no bones in common"; return; }
+            Transform common = null;
+            foreach (var t in _eBones) if (HasE(t) && Map(t) != null) { common = t; break; }
+            if (common == null) return;
             var frame = hb[Map(common)] * _bind[common].inverse;
-            if (check != null)
-            {
-                float off = (frame.MultiplyPoint3x4(E(check)) - (Vector3)hb[Map(check)].GetColumn(3)).magnitude;
-                float unit = frame.MultiplyVector(new Vector3(_meter, 0f, 0f)).magnitude;
-                Note = $"{whose} on {where}, bind offset {(unit > 1e-6f ? off / unit * 100f : -1f):F1} cm";
-            }
-            else Note = whose + " on " + where;
             Arms = MakePart("arms", Keep, Map, frame, hb, null);
         }
 
@@ -901,21 +871,19 @@ namespace Bliss.Features.Fun.Models
             for (int i = 0; i < poses.Length; i++) poses[i] = bind[bones[i]].inverse;
             var mesh = Own(new Mesh { name = "Bliss " + name });
             if (nv > 65000) mesh.indexFormat = IndexFormat.UInt32;
-            mesh.vertices = verts;
-            mesh.normals = norms;
-            if (uvs != null) mesh.uv = uvs;
+            mesh.Vertices(verts);
+            mesh.Normals(norms);
+            if (uvs != null) mesh.Uvs(uvs);
             mesh.boneWeights = weights;
-            mesh.bindposes = poses;
+            mesh.bindposes = poses.ToGame();
             mesh.subMeshCount = subs.Count;
-            for (int s = 0; s < subs.Count; s++) mesh.SetTriangles(subs[s], s, false);
+            for (int s = 0; s < subs.Count; s++) mesh.Triangles(subs[s], s);
             if (_needNormals) mesh.RecalculateNormals();
             if (uvs != null) mesh.RecalculateTangents();
             mesh.RecalculateBounds();
-            if (!Readable) mesh.UploadMeshData(true);
+            mesh.UploadMeshData(true);
 
-            int tris = 0;
-            foreach (var t in subs) tris += t.Length / 3;
-            var part = new Part { Mesh = mesh, Bones = bones.ToArray(), Poses = poses, Materials = mats.ToArray(), Triangles = tris };
+            var part = new Part { Mesh = mesh, Bones = bones.ToArray(), Poses = poses, Materials = mats.ToArray() };
             if (root != null && bind.ContainsKey(root))
             {
                 var inv = bind[root].inverse;
@@ -983,8 +951,8 @@ namespace Bliss.Features.Fun.Models
             {
                 try
                 {
-                    var bones = smr.bones;
-                    var poses = smr.sharedMesh != null ? smr.sharedMesh.bindposes : null;
+                    Transform[] bones = smr.bones;
+                    var poses = smr.sharedMesh != null ? smr.sharedMesh.bindposes?.FromGame() : null;
                     if (bones != null && poses != null && poses.Length == bones.Length && bones.Length > 0) data.Add(new KeyValuePair<Transform[], Matrix4x4[]>(bones, poses));
                 }
                 catch (Exception ex) { Core.Log.ErrorOnce("model.bindposes", ex); }

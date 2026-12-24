@@ -12,7 +12,8 @@ namespace Bliss.Features.Loot
         private static HashSet<string> _wanted = new HashSet<string>();
         private static Player _for;
         private static float _next;
-        private static int _lastCount = -1;
+
+        public static int Version { get; private set; }
 
         public static bool Wanted(string templateId) => templateId != null && _wanted.Contains(templateId);
 
@@ -31,7 +32,9 @@ namespace Bliss.Features.Loot
                     foreach (var q in book)
                     {
                         if (q == null || q.QuestStatus != EQuestStatus.Started) continue;
-                        Collect(q.GetConditions<ConditionMultipleTargets>(EQuestStatus.AvailableForFinish), q.CompletedConditions, fresh);
+                        var done = q.CompletedConditions;
+                        foreach (var c in q.GetConditions<Condition>(EQuestStatus.AvailableForFinish))
+                            if (done == null || !done.Contains(c)) Collect(c, fresh);
                     }
             }
             catch (Exception ex) { Log.ErrorOnce("loot.quests", ex); }
@@ -43,29 +46,22 @@ namespace Bliss.Features.Loot
                     foreach (var q in data)
                     {
                         if (q == null || q.Status != EQuestStatus.Started || q.Template?.Conditions == null) continue;
-                        if (q.Template.Conditions.TryGetValue(EQuestStatus.AvailableForFinish, out var list) && list != null)
-                            Collect(list, q.CompletedConditions, fresh);
+                        if (!q.Template.Conditions.TryGetValue(EQuestStatus.AvailableForFinish, out var list) || list == null) continue;
+                        var done = q.CompletedConditions;
+                        foreach (var c in list)
+                            if (done == null || !done.Contains(c.id)) Collect(c, fresh);
                     }
             }
             catch (Exception ex) { Log.ErrorOnce("loot.questsdata", ex); }
 
+            if (!fresh.SetEquals(_wanted)) Version++;
             _wanted = fresh;
-            if (fresh.Count != _lastCount)
-            {
-                _lastCount = fresh.Count;
-                Log.Detail($"Loot: active quests want {fresh.Count} item types");
-            }
         }
 
-        private static void Collect(IEnumerable<Condition> conditions, HashSet<MongoID> done, HashSet<string> into)
+        private static void Collect(Condition c, HashSet<string> into)
         {
-            if (conditions == null) return;
-            foreach (var c in conditions)
-            {
-                if (!(c is ConditionMultipleTargets mt) || mt.target == null) continue;
-                if (done != null && done.Contains(c.id)) continue;
-                foreach (var id in mt.target) if (!string.IsNullOrEmpty(id)) into.Add(id);
-            }
+            if (!(c is ConditionMultipleTargets mt) || mt.target == null) return;
+            foreach (var id in mt.target) if (!string.IsNullOrEmpty(id)) into.Add(id);
         }
     }
 }

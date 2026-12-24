@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using Bliss.Core;
 using EFT;
 using HarmonyLib;
+using SPTushonka.Reflection.Patching;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -31,18 +33,18 @@ namespace Bliss.Features.Cameras
         {
             if (_patched) return;
             _patched = true;
-            try
-            {
-                var getter = AccessTools.PropertyGetter(typeof(Player), "PointOfView");
-                if (getter == null) Log.Error("OwnBody: Player.PointOfView not found");
-                else Plugin.Harmony.Patch(getter, postfix: new HarmonyMethod(typeof(OwnBody), nameof(PointOfViewPostfix)));
-            }
-            catch (Exception ex) { Log.ErrorOnce("ownbody.patch", ex); }
+            Hooks.Enable(new ViewPatch());
         }
 
-        private static void PointOfViewPostfix(Player __instance, ref EPointOfView __result)
+        private sealed class ViewPatch : ModulePatch
         {
-            if (_haveView && _users.Count > 0 && ReferenceEquals(__instance, _player)) __result = _savedView;
+            protected override MethodBase GetTargetMethod() => AccessTools.PropertyGetter(typeof(Player), nameof(Player.PointOfView));
+
+            [PatchPostfix]
+            private static void Postfix(Player __instance, ref EPointOfView __result)
+            {
+                if (_haveView && _users.Count > 0 && ReferenceEquals(__instance, _player)) __result = _savedView;
+            }
         }
 
         public static void Acquire(object user, Player player)
@@ -90,7 +92,7 @@ namespace Bliss.Features.Cameras
             foreach (var skin in body.BodySkins.Values)
             {
                 if (skin == null) continue;
-                skin.GetComponentsInChildren(true, _renderers);
+                Bridge.Find(skin, true, _renderers);
                 foreach (var r in _renderers)
                     if (r != null && !_saved.ContainsKey(r))
                         _saved[r] = new RendererState

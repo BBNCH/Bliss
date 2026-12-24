@@ -1,22 +1,25 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using Bliss.Core;
+using Bliss.Features.Movement;
 using Bliss.Game;
 using Bliss.Menu;
 using Bliss.Render;
 using EFT;
 using EFT.Interactive;
-using EFT.Weather;
 using HarmonyLib;
+using SPTushonka.Reflection.Patching;
 using UnityEngine;
 
 namespace Bliss.Features.World
 {
-    [Phase(8)]
+    [Order(270)]
     public sealed class WorldToolsFeature : Feature
     {
         public sealed class Config
         {
+            // For old profiles
             public bool TimeLock;
             public KeyCode TimeKey = KeyCode.None;
             public float Hour = 12f;
@@ -30,7 +33,7 @@ namespace Bliss.Features.World
             public float DoorRange = 2.5f;
 
             public bool Stationary;
-            public float StationarySpeed = 1.6f;
+            public float CarrySpeed = 4f;
         }
 
         private static readonly Config _cfg = new Config();
@@ -50,37 +53,11 @@ namespace Bliss.Features.World
 
         // Setup
 
-        private static Vector2 _fullYaw = new Vector2(-360f, 360f), _standPitch = new Vector2(-70f, 70f);
-
         public override void Init()
         {
-            try
-            {
-                var consts = AccessTools.Inner(typeof(Player), "Constants");
-                if (consts != null)
-                {
-                    if (AccessTools.Field(consts, "FULL_YAW_RANGE")?.GetValue(null) is Vector2 y) _fullYaw = y;
-                    if (AccessTools.Field(consts, "STAND_POSE_ROTATION_PITCH_RANGE")?.GetValue(null) is Vector2 p) _standPitch = p;
-                }
-            }
-            catch { }
-
-            Patch(typeof(StationaryPlayerState), "Enter", postfix: nameof(StationaryEnterPostfix));
-            Patch(typeof(StationaryPlayerState), "ManualAnimatorMoveUpdate", postfix: nameof(StationaryMovePostfix));
-            Patch(typeof(StationaryPlayerState), "Exit", postfix: nameof(StationaryExitPostfix));
-        }
-
-        private static void Patch(Type type, string method, string prefix = null, string postfix = null)
-        {
-            try
-            {
-                var m = AccessTools.Method(type, method);
-                if (m == null) { Log.Error($"World tools: {type.Name}.{method} not found"); return; }
-                Plugin.Harmony.Patch(m,
-                    prefix: prefix != null ? new HarmonyMethod(typeof(WorldToolsFeature), prefix) : null,
-                    postfix: postfix != null ? new HarmonyMethod(typeof(WorldToolsFeature), postfix) : null);
-            }
-            catch (Exception ex) { Log.ErrorOnce("worldtools.patch." + method, ex); }
+            Hooks.Enable(new MountPatch());
+            Hooks.Enable(new CarryPatch());
+            Hooks.Enable(new LeavePatch());
         }
 
         // Frame
@@ -136,11 +113,7 @@ namespace Bliss.Features.World
                     else if (o is Switch s && s != null) _switches.Add(s);
                 }
             }
-            if (_doors.Count > 0 || _switches.Count > 0)
-            {
-                _objectsFound = true;
-                Log.Detail($"World tools: {_doors.Count} doors, {_switches.Count} switches");
-            }
+            _objectsFound = _doors.Count > 0 || _switches.Count > 0;
         }
 
         private bool EnsureObjects()
@@ -227,14 +200,9 @@ namespace Bliss.Features.World
                         s.Interact(new InteractionResult(EInteractionType.Open));
                         turned++;
                     }
-                    catch (Exception ex)
-                    {
-                        _brokenSwitches.Add(s);
-                        Log.Detail($"World tools: switch '{s.name}' can't be turned on ({ex.GetType().Name} in the game); skipped");
-                    }
+                    catch { _brokenSwitches.Add(s); }
                 }
                 _switched += turned;
-                if (turned > 0) Log.Detail($"World tools: turned on {turned} switches");
                 if (now + 1f >= _switchUntil) MenuSystem.Toast(_switched > 0 ? "Switches: " + _switched + " turned on" : "No switches left to turn on");
             }
             catch (Exception ex) { Log.ErrorOnce("worldtools.switches", ex); _switchUntil = 0f; }
@@ -243,59 +211,105 @@ namespace Bliss.Features.World
         // Stationary weapons
 
         private static bool MyStationary(MovementState state) =>
-            _cfg.Stationary && Allowed && state != null && ReferenceEquals(state.MovementContext, GameState.Local?.MovementContext);
+            _cfg.Stationary && Allowed && state != null && Bridge.Same(state.MovementContext, GameState.Local?.MovementContext);
 
-        private static void StationaryEnterPostfix(StationaryPlayerState __instance)
+        private sealed class MountPatch : ModulePatch
         {
-            try
+            protected override MethodBase GetTargetMethod() => AccessTools.DeclaredMethod(typeof(StationaryPlayerState), nameof(StationaryPlayerState.Enter));
+
+            [PatchPostfix]
+            private static void Postfix(StationaryPlayerState __instance)
             {
-                if (!MyStationary(__instance)) return;
-                __instance.MovementContext.SetRotationLimit(_fullYaw, _standPitch);
+                try
+                {
+                    if (MyStationary(__instance)) __instance.MovementContext.SetRotationLimit(Player.Constants.FULL_YAW_RANGE, Player.Constants.STAND_POSE_ROTATION_PITCH_RANGE);
+                }
+                catch (Exception ex) { Log.ErrorOnce("worldtools.stationary.enter", ex); }
             }
-            catch (Exception ex) { Log.ErrorOnce("worldtools.stationary.enter", ex); }
+        }
+
+        private sealed class CarryPatch : ModulePatch
+        {
+            protected override MethodBase GetTargetMethod() =>
+                AccessTools.DeclaredMethod(typeof(StationaryPlayerState), nameof(StationaryPlayerState.ManualAnimatorMoveUpdate));
+
+            [PatchPostfix]
+            private static void Postfix(StationaryPlayerState __instance, float deltaTime)
+            {
+                try { Carry(__instance, deltaTime); }
+                catch (Exception ex) { Log.ErrorOnce("worldtools.stationary.move", ex); }
+            }
+        }
+
+        private sealed class LeavePatch : ModulePatch
+        {
+            protected override MethodBase GetTargetMethod() => AccessTools.DeclaredMethod(typeof(StationaryPlayerState), nameof(StationaryPlayerState.Exit));
+
+            [PatchPostfix]
+            private static void Postfix(StationaryPlayerState __instance)
+            {
+                if (_carryState != null && Bridge.Same(_carryState, __instance)) Drop();
+            }
         }
 
         private static StationaryPlayerState _carryState;
         private static StationaryWeapon _carryGun;
+        private static Transform _gunRoot;
         private static Vector3 _hingeOffset;
         private static float _carryYaw0;
         private static Quaternion _gunRot0;
         private static readonly List<Collider> _gunColliders = new List<Collider>();
         private static readonly List<Collider> _colliderScan = new List<Collider>();
+        private static float _senseWas, _turnWas;
 
-        private static void StationaryMovePostfix(StationaryPlayerState __instance, float deltaTime)
+        private static void Carry(StationaryPlayerState state, float deltaTime)
         {
-            try
+            if (!MyStationary(state))
             {
-                if (!MyStationary(__instance) || __instance.Stage != StationaryPlayerState.EStationaryStage.Main) return;
-                var me = GameState.Local;
-                var mc = __instance.MovementContext;
-                var gun = mc.StationaryWeapon;
-                if (me == null || gun == null || gun.Hinge == null) return;
-                if (!ReferenceEquals(_carryState, __instance) || _carryGun != gun) Pick(__instance, gun, me, mc);
-
-                if (!MenuSystem.IsOpen)
-                {
-                    Vector2 dir = Vector2.zero;
-                    if (Input.GetKey(KeyCode.W)) dir.y += 1f;
-                    if (Input.GetKey(KeyCode.S)) dir.y -= 1f;
-                    if (Input.GetKey(KeyCode.D)) dir.x += 1f;
-                    if (Input.GetKey(KeyCode.A)) dir.x -= 1f;
-                    if (dir != Vector2.zero)
-                    {
-                        var look = Quaternion.Euler(0f, mc.Rotation.x, 0f);
-                        Vector3 move = (look * new Vector3(dir.x, 0f, dir.y)).normalized * Mathf.Clamp(_cfg.StationarySpeed, 0.5f, 4f) * deltaTime;
-                        move.y = -2f * deltaTime;
-                        mc.DirectApplyMotion(move, deltaTime);
-                    }
-                }
-
-                var turn = Quaternion.Euler(0f, Mathf.DeltaAngle(_carryYaw0, mc.Rotation.x), 0f);
-                var root = gun.transform;
-                root.rotation = turn * _gunRot0;
-                root.position += me.Position + turn * _hingeOffset - gun.Hinge.position;
+                if (_carryState != null && Bridge.Same(_carryState, state)) Drop();
+                return;
             }
-            catch (Exception ex) { Log.ErrorOnce("worldtools.stationary.move", ex); }
+            if (state.Stage != StationaryPlayerState.EStationaryStage.Main) return;
+            var me = GameState.Local;
+            var mc = state.MovementContext;
+            var gun = mc.StationaryWeapon;
+            if (me == null || gun == null || gun.Hinge == null) return;
+            if (_carryGun != gun || !Bridge.Same(_carryState, state)) Pick(state, gun, me, mc);
+
+            if (state.StateSensitivity < 1f)
+            {
+                _senseWas = state.StateSensitivity;
+                _turnWas = state.RotationSpeedClamp;
+                state.StateSensitivity = 1f;
+                state.RotationSpeedClamp = 99f;
+            }
+
+            if (!MenuSystem.IsOpen)
+            {
+                Vector2 dir = Vector2.zero;
+                if (Input.GetKey(KeyCode.W)) dir.y += 1f;
+                if (Input.GetKey(KeyCode.S)) dir.y -= 1f;
+                if (Input.GetKey(KeyCode.D)) dir.x += 1f;
+                if (Input.GetKey(KeyCode.A)) dir.x -= 1f;
+                if (dir != Vector2.zero)
+                {
+                    var look = Quaternion.Euler(0f, mc.Rotation.x, 0f);
+                    float speed = Mathf.Clamp(_cfg.CarrySpeed, 1f, 8f) * MovementFeature.Faster;
+                    Vector3 move = (look * new Vector3(dir.x, 0f, dir.y)).normalized * speed * deltaTime;
+                    move.y = -2f * deltaTime;
+                    var body = mc.CharacterController;
+                    float limit = body.SpeedLimit;
+                    body.SpeedLimit = -1f;
+                    try { mc.DirectApplyMotion(move, deltaTime); }
+                    finally { body.SpeedLimit = limit; }
+                }
+            }
+
+            var turn = Quaternion.Euler(0f, Mathf.DeltaAngle(_carryYaw0, mc.Rotation.x), 0f);
+            var root = _gunRoot;
+            if (root == null) return;
+            root.rotation = turn * _gunRot0;
+            root.position = (Vector3)root.position + (Vector3)me.Position + turn * _hingeOffset - (Vector3)gun.Hinge.position;
         }
 
         private static void Pick(StationaryPlayerState state, StationaryWeapon gun, Player me, MovementContext mc)
@@ -303,26 +317,29 @@ namespace Bliss.Features.World
             Drop();
             _carryState = state;
             _carryGun = gun;
+            _gunRoot = gun.transform;
+            while (_gunRoot.parent != null && !gun.Hinge.IsChildOf(_gunRoot)) _gunRoot = _gunRoot.parent;
             _hingeOffset = gun.Hinge.position - me.Position;
             _carryYaw0 = mc.Rotation.x;
-            _gunRot0 = gun.transform.rotation;
-            gun.GetComponentsInChildren(false, _colliderScan);
+            _gunRot0 = _gunRoot.rotation;
+            Bridge.Find(_gunRoot, false, _colliderScan);
             foreach (var c in _colliderScan)
                 if (c != null && c.enabled && !c.isTrigger) { c.enabled = false; _gunColliders.Add(c); }
-            Log.Detail($"World tools: carrying '{gun.name}' ({_gunColliders.Count} colliders off)");
         }
 
         private static void Drop()
         {
             foreach (var c in _gunColliders) if (c != null) c.enabled = true;
             _gunColliders.Clear();
+            if (_carryState != null && _senseWas > 0f)
+            {
+                _carryState.StateSensitivity = _senseWas;
+                _carryState.RotationSpeedClamp = _turnWas;
+            }
+            _senseWas = 0f;
             _carryState = null;
             _carryGun = null;
-        }
-
-        private static void StationaryExitPostfix(StationaryPlayerState __instance)
-        {
-            if (ReferenceEquals(_carryState, __instance)) Drop();
+            _gunRoot = null;
         }
 
         internal static bool TakeLegacy(out bool timeLock, out KeyCode timeKey, out float hour, out bool noRain, out bool noFog, out bool clearSky)
@@ -351,7 +368,7 @@ namespace Bliss.Features.World
             ui.Separator();
             ui.Tip("Turn fully and walk with mounted guns");
             ui.Toggle("Unmount stationary weapons", ref _cfg.Stationary);
-            using (ui.Disabled(!_cfg.Stationary)) ui.Slider("Walk speed", ref _cfg.StationarySpeed, 0.5f, 4f, 1, " m/s");
+            using (ui.Disabled(!_cfg.Stationary)) ui.Slider("Walk speed", ref _cfg.CarrySpeed, 1f, 8f, 1, " m/s");
         }
     }
 }

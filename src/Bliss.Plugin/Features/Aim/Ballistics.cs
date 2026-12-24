@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using Bliss.Core;
 using Bliss.Game;
 using Comfort.Common;
@@ -7,6 +8,8 @@ using EFT;
 using EFT.Ballistics;
 using EFT.InventoryLogic;
 using HarmonyLib;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
+using SPTushonka.Reflection.Patching;
 using UnityEngine;
 
 namespace Bliss.Features.Aim
@@ -25,67 +28,24 @@ namespace Bliss.Features.Aim
             public bool Straight;
         }
 
+        // Setup
+
         private static bool _installed;
-        private static Func<float, float> _g1;
-        private static int _hitMask = -1;
+        private static int _hitMask;
         private static float _ddc = -1f;
-        private static BallisticCollider _defaultBody;
-        private static bool _defaultTried;
 
         public static void Install()
         {
             if (_installed) return;
             _installed = true;
-            try
-            {
-                var g1 = AccessTools.Method(typeof(Shot), "CalculateG1DragCoefficient");
-                if (g1 != null) _g1 = AccessTools.MethodDelegate<Func<float, float>>(g1);
-                if (_g1 == null) Log.Error("Aim: Shot.CalculateG1DragCoefficient not found; drop is worked out without drag");
-            }
-            catch (Exception ex) { Log.ErrorOnce("ballistics.g1", ex); }
-
-            Patch("IsTargetPenetrated", nameof(PenetratedPrefix));
-            Patch("IsRicocheted", nameof(NoPrefix));
-            Patch("IsBulletFragmented", nameof(NoPrefix));
-            Patch("GetDeviatedTrajectory", nameof(StraightPrefix));
-            try
-            {
-                var create = AccessTools.Method(typeof(BallisticsCalculator), "CreateShot");
-                if (create == null) Log.Error("Aim: BallisticsCalculator.CreateShot not found");
-                else Plugin.Harmony.Patch(create, postfix: new HarmonyMethod(typeof(Ballistics), nameof(CreatedPostfix)));
-            }
-            catch (Exception ex) { Log.ErrorOnce("ballistics.patch.create", ex); }
+            Hooks.Enable(new SurfacePatch());
+            Hooks.Enable(new PenetrationPatch());
         }
 
-        private static void Patch(string method, string prefix)
-        {
-            try
-            {
-                var m = AccessTools.Method(typeof(Shot), method);
-                if (m == null) { Log.Error($"Aim: Shot.{method} not found"); return; }
-                Plugin.Harmony.Patch(m, prefix: new HarmonyMethod(typeof(Ballistics), prefix));
-            }
-            catch (Exception ex) { Log.ErrorOnce("ballistics.patch." + method, ex); }
-        }
+        public static int HitMask => _hitMask != 0 ? _hitMask : _hitMask = BallisticsCalculatorConstants.HitMask.value;
 
-        public static int HitMask
-        {
-            get
-            {
-                if (_hitMask == -1)
-                {
-                    _hitMask = 0;
-                    try
-                    {
-                        var f = AccessTools.Field(typeof(BallisticsCalculatorConstants), "HitMask");
-                        if (f != null) _hitMask = ((LayerMask)f.GetValue(null)).value;
-                    }
-                    catch (Exception ex) { Log.ErrorOnce("ballistics.mask", ex); }
-                    if (_hitMask == 0) Log.Error("Aim: BallisticsCalculatorConstants.HitMask not found; auto-wall is off");
-                }
-                return _hitMask;
-            }
-        }
+        // Fired by you
+        public static bool Mine(Shot s) => GameState.Local is Player me && s.PlayerRaidId == me.RaidId;
 
         private static float Ddc
         {
@@ -105,26 +65,16 @@ namespace Bliss.Features.Aim
             }
         }
 
-        private static BallisticCollider DefaultBody
-        {
-            get
-            {
-                if (_defaultBody == null && !_defaultTried)
-                {
-                    _defaultTried = true;
-                    try { _defaultBody = AccessTools.Field(typeof(BallisticsCalculator), "_defaultHitBody")?.GetValue(null) as BallisticCollider; }
-                    catch (Exception ex) { Log.ErrorOnce("ballistics.default", ex); }
-                }
-                return _defaultBody;
-            }
-        }
+        private static BallisticCollider DefaultBody => BallisticsCalculator._defaultHitBody;
 
         public static void Clear()
         {
             _marked.Clear(); _markOrder.Clear(); _wallShots.Clear();
-            _defaultBody = null; _defaultTried = false; _ddc = -1f;
+            _ddc = -1f;
             _curFrame = -1;
         }
+
+        // Rounds
 
         public static bool From(Ammo ammo, float speedFactor, out Round r)
         {
@@ -171,23 +121,42 @@ namespace Bliss.Features.Aim
             return _curOk;
         }
 
+        // Flight
+
         private struct Flight { public Vector3 G; public float Bc, Slowdown, MassX2; public bool Drag; }
 
         private static Flight FlightOf(in Round r)
         {
             float massKg = r.MassG / 1000f, dM = r.DiamMm / 1000f;
             var f = new Flight { G = Physics.gravity, MassX2 = massKg * 2f, Slowdown = 1.2f * (dM * dM * Mathf.PI / 4f) };
-            f.Drag = !r.Straight && _g1 != null && massKg > 0f && dM > 0f && r.BC > 0f;
+            f.Drag = !r.Straight && massKg > 0f && dM > 0f && r.BC > 0f;
             f.Bc = f.Drag ? massKg * 0.0014223f / (dM * dM * r.BC) : 0f;
             if (r.Straight) f.G = Vector3.zero;
             return f;
+        }
+
+        private static float[] _drag;
+
+        public static float Drag(float speed)
+        {
+            var table = _drag ?? ReadDrag();
+            float at = Mathf.Clamp(speed, 0f, table.Length - 1.01f);
+            int i = (int)at;
+            return Mathf.Lerp(table[i], table[i + 1], at - i);
+        }
+
+        private static float[] ReadDrag()
+        {
+            var table = new float[2001];
+            for (int i = 0; i < table.Length; i++) table[i] = Shot.CalculateG1DragCoefficient(i);
+            return _drag = table;
         }
 
         private static void Advance(in Flight f, ref Vector3 pos, ref Vector3 v)
         {
             Vector3 a = f.G;
             float speed = v.magnitude;
-            if (f.Drag && speed > 0.01f) a += (f.Slowdown * -(_g1(speed) * f.Bc) * speed * speed / f.MassX2) * (v / speed);
+            if (f.Drag && speed > 0.01f) a += (f.Slowdown * -(Drag(speed) * f.Bc) * speed * speed / f.MassX2) * (v / speed);
             pos += v * Step + 5e-5f * a;
             v += a * Step;
         }
@@ -292,6 +261,8 @@ namespace Bliss.Features.Aim
             return true;
         }
 
+        // Through walls
+
         public struct Wall
         {
             public float Damage, Pen;
@@ -299,7 +270,7 @@ namespace Bliss.Features.Aim
             public BodyPartCollider Hitbox;
         }
 
-        private static readonly RaycastHit[] _hits = new RaycastHit[48];
+        private static readonly Il2CppStructArray<RaycastHit> _hits = new Il2CppStructArray<RaycastHit>(48);
 
         public static bool Through(in Round r, Vector3 origin, Vector3 end, Transform me, Transform target, out Wall w)
         {
@@ -377,7 +348,9 @@ namespace Bliss.Features.Aim
             for (int i = 0; i < n; i++)
             {
                 var h = _hits[i];
-                if (h.collider == null || h.distance >= bd || Mine(h.collider, me)) continue;
+                if (h.distance >= bd) continue;
+                var c = h.collider;
+                if (c == null || Mine(c, me)) continue;
                 bd = h.distance; best = h;
             }
             return bd < float.MaxValue;
@@ -399,7 +372,9 @@ namespace Bliss.Features.Aim
                 for (int i = 0; i < n; i++)
                 {
                     var h = _hits[i];
-                    if (h.collider == null || h.distance <= far || Mine(h.collider, me)) continue;
+                    if (h.distance <= far) continue;
+                    var c = h.collider;
+                    if (c == null || Mine(c, me)) continue;
                     far = h.distance; fh = h;
                 }
                 if (far == float.MinValue) break;
@@ -412,14 +387,14 @@ namespace Bliss.Features.Aim
 
         private static bool Mine(Collider c, Transform me) => me != null && c.transform.IsChildOf(me);
 
+        // Silent aim shots
+
         private static readonly HashSet<int> _marked = new HashSet<int>();
         private static readonly Queue<int> _markOrder = new Queue<int>();
         private static readonly HashSet<int> _wallShots = new HashSet<int>();
-        private static string _markedBy;
 
-        public static void Mark(int fireIndex, bool wall, string profileId)
+        public static void Mark(int fireIndex, bool wall)
         {
-            _markedBy = profileId;
             if (_marked.Add(fireIndex)) _markOrder.Enqueue(fireIndex);
             if (wall) _wallShots.Add(fireIndex);
             else _wallShots.Remove(fireIndex);
@@ -434,55 +409,78 @@ namespace Bliss.Features.Aim
         private static bool Marked(Shot s, out BallisticCollider surface)
         {
             surface = null;
-            if (_marked.Count == 0 || s == null || !_marked.Contains(s.FireIndex) || s.PlayerProfileID != _markedBy) return false;
+            if (_marked.Count == 0 || s == null || !_marked.Contains(s.FireIndex) || !Mine(s)) return false;
             surface = s.HittedBallisticCollider;
-            return !(surface is BodyPartCollider);
+            return surface != null && !(surface is BodyPartCollider);
         }
 
-        private static bool PenetratedPrefix(Shot __instance, ref bool __result)
+        private struct Chances
         {
-            try
+            public BallisticCollider Surface;
+            public float Pass, Ricochet, Fragment, Deviate;
+
+            public void PutBack(Shot s)
             {
-                if (!Marked(__instance, out var c)) return true;
-                __result = c != null && c.PenetrationChance >= 1e-45f && __instance.PenetrationPower > c.PenetrationLevel;
-                return false;
+                s.PenetrationChance = Pass;
+                s.RicochetChance = Ricochet;
+                s.FragmentationChance = Fragment;
             }
-            catch { return true; }
         }
 
-        private static bool NoPrefix(Shot __instance, ref bool __result)
+        private sealed class SurfacePatch : ModulePatch
         {
-            try
+            protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(Shot), nameof(Shot.CreateFragments));
+
+            [PatchPrefix]
+            private static void Prefix(Shot __instance, out Chances __state)
             {
-                if (!Marked(__instance, out _)) return true;
-                __result = false;
-                return false;
+                __state = default;
+                try
+                {
+                    if (!Marked(__instance, out var c)) return;
+                    __state = new Chances
+                    {
+                        Surface = c, Deviate = c.TrajectoryDeviationChance, Pass = __instance.PenetrationChance,
+                        Ricochet = __instance.RicochetChance, Fragment = __instance.FragmentationChance,
+                    };
+                    __instance.PenetrationChance = 2f;
+                    __instance.RicochetChance = 0f;
+                    __instance.FragmentationChance = 0f;
+                    c.TrajectoryDeviationChance = 0f;
+                }
+                catch (Exception ex) { Log.ErrorOnce("ballistics.surface", ex); }
             }
-            catch { return true; }
+
+            [PatchPostfix]
+            private static void Postfix(Shot __instance, Chances __state)
+            {
+                if (__state.Surface is null) return;
+                try
+                {
+                    __state.Surface.TrajectoryDeviationChance = __state.Deviate;
+                    __state.PutBack(__instance);
+                    var next = __instance.Fragments;
+                    for (int i = 0; i < next.Count; i++) __state.PutBack(next[i]);
+                }
+                catch (Exception ex) { Log.ErrorOnce("ballistics.surface.back", ex); }
+            }
         }
 
-        private static bool StraightPrefix(Shot __instance, ref Vector3 __result)
+        private sealed class PenetrationPatch : ModulePatch
         {
-            try
-            {
-                if (!Marked(__instance, out _)) return true;
-                Vector3 v = __instance.CurrentVelocity;
-                if (v.sqrMagnitude < 1e-6f) return true;
-                __result = v.normalized;
-                return false;
-            }
-            catch { return true; }
-        }
+            protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(BallisticsCalculator), nameof(BallisticsCalculator.CreateShot));
 
-        private static void CreatedPostfix(Shot __result, Ammo ammo, int fireIndex)
-        {
-            try
+            [PatchPostfix]
+            private static void Postfix(Shot __result, Ammo ammo, int fireIndex)
             {
-                if (__result == null || ammo == null || _wallShots.Count == 0 || !_wallShots.Contains(fireIndex)) return;
-                float pen = ammo.PenetrationPower;
-                if (__result.PenetrationPower < pen) __result.PenetrationPower = pen;
+                try
+                {
+                    if (__result == null || ammo == null || _wallShots.Count == 0 || !_wallShots.Contains(fireIndex)) return;
+                    float pen = ammo.PenetrationPower;
+                    if (__result.PenetrationPower < pen) __result.PenetrationPower = pen;
+                }
+                catch (Exception ex) { Log.ErrorOnce("ballistics.created", ex); }
             }
-            catch (Exception ex) { Log.ErrorOnce("ballistics.created", ex); }
         }
     }
 }

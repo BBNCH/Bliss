@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Bliss.Core;
-using Newtonsoft.Json.Linq;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using UnityEngine;
 using UnityEngine.Rendering;
 using Object = UnityEngine.Object;
@@ -141,7 +141,7 @@ namespace Bliss.Features.Fun.Models
         {
             var tex = new Texture2D(2, 2, TextureFormat.RGBA32, true, _linear[i]) { name = Data.ImageNames[i] };
             bool check = _mask[i];
-            if (!tex.LoadImage(Data.Images[i], !check)) { Object.Destroy(tex); Log.Warn($"Model texture {Data.ImageNames[i]} could not be read"); return; }
+            if (!tex.LoadImage((Il2CppStructArray<byte>)Data.Images[i], !check)) { Object.Destroy(tex); Log.Warn($"Model texture {Data.ImageNames[i]} could not be read"); return; }
             if (check)
             {
                 var px = tex.GetPixels32(Math.Max(0, tex.mipmapCount - 4));

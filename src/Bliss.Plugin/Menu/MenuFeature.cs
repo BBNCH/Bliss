@@ -5,7 +5,7 @@ using UnityEngine;
 
 namespace Bliss.Menu
 {
-    [Phase(2)]
+    [Order(10)]
     public sealed class MenuFeature : Feature
     {
         public sealed class Config
@@ -40,7 +40,7 @@ namespace Bliss.Menu
         public override string MenuCard => MenuSystem.ConfigurationCard;
         public override int MenuOrder => 0;
 
-        private static readonly string[] ScopeNames = { "Player info", "Container items", "Loot", "Exfils", "Feature list", "Watermark and radar", "Quests" };
+        private static readonly string[] ScopeNames = { "Player info", "Container items", "Loot", "Exfils and hazards", "Feature list", "Watermark and radar", "Quests" };
         private static readonly int[] DpiValues = { 75, 90, 100, 110, 125, 150, 175, 200 };
         private static readonly string[] DpiNames = Array.ConvertAll(DpiValues, v => v + "%");
 
@@ -76,7 +76,6 @@ namespace Bliss.Menu
             if (Hotkey.Down(_cfg.PanicKey))
             {
                 Game.GameState.Panic = !Game.GameState.Panic;
-                Log.Detail(Game.GameState.Panic ? "Panic key: Bliss hidden" : "Panic key: Bliss back");
                 MenuSystem.Toast(Game.GameState.Panic ? "Hidden: Bliss is off (panic key again to bring back)" : "Bliss is back");
             }
             MenuSystem.KeepCursorFree();
@@ -172,8 +171,6 @@ namespace Bliss.Menu
             ui.Separator();
             ui.Label("Menu look and menu keys: the Menu section.");
         }
-
-        // The Menu section
 
         internal static Config Cfg;
         internal static readonly int[] Dpis = DpiValues;

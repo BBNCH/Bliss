@@ -3,7 +3,7 @@ using Bliss.Render;
 
 namespace Bliss.Features.World
 {
-    [Phase(10)]
+    [Order(430)]
     public sealed class ScreenEffectsFeature : Feature
     {
         public sealed class Config
@@ -17,8 +17,6 @@ namespace Bliss.Features.World
 
         public override string MenuCard => Menu.MenuSystem.ConfigurationCard;
         public override int MenuOrder => 5;
-
-        public override void Init() => ScreenPasses.Install();
 
         public override void Update() => ScreenPasses.Flip = _cfg.Flip;
 

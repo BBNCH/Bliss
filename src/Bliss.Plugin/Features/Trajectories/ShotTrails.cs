@@ -1,9 +1,13 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using Bliss.Core;
+using Bliss.Features.Aim;
 using Bliss.Game;
 using EFT.Ballistics;
 using HarmonyLib;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
+using SPTushonka.Reflection.Patching;
 using UnityEngine;
 
 namespace Bliss.Features.Trajectories
@@ -101,7 +105,7 @@ namespace Bliss.Features.Trajectories
         public static float FragmentScatter = 0.35f;
 
         public static readonly List<Trail> Trails = new List<Trail>(256);
-        private static readonly Dictionary<Shot, Trail> _live = new Dictionary<Shot, Trail>();
+        private static readonly Dictionary<IntPtr, Trail> _live = new Dictionary<IntPtr, Trail>();
         private const int MaxTrails = 2500;
         private const int MaxPoints = 1500;
         private static bool _installed;
@@ -111,30 +115,10 @@ namespace Bliss.Features.Trajectories
         {
             if (_installed) return;
             _installed = true;
-            try
-            {
-                var create = AccessTools.Method(typeof(BallisticsCalculator), "CreateShot");
-                if (create == null) Log.Error("Trajectories: BallisticsCalculator.CreateShot not found");
-                else Plugin.Harmony.Patch(create, postfix: new HarmonyMethod(typeof(ShotTrails), nameof(CreateShotPostfix)));
-
-                var child = AccessTools.Method(typeof(Shot), "Create");
-                if (child == null) Log.Error("Trajectories: Shot.Create not found");
-                else Plugin.Harmony.Patch(child, postfix: new HarmonyMethod(typeof(ShotTrails), nameof(CreateChildPostfix)));
-
-                var init = AccessTools.Method(typeof(EFT.Player.FirearmController), "InitiateShot");
-                if (init == null) Log.Error("Trajectories: FirearmController.InitiateShot not found");
-                else Plugin.Harmony.Patch(init,
-                    prefix: new HarmonyMethod(typeof(ShotTrails), nameof(InitiateShotPrefix)),
-                    finalizer: new HarmonyMethod(typeof(ShotTrails), nameof(InitiateShotFinalizer)));
-
-                _g1 = AccessTools.MethodDelegate<Func<float, float>>(AccessTools.Method(typeof(Shot), "CalculateG1DragCoefficient"));
-                if (_g1 == null) Log.Error("Trajectories: Shot.CalculateG1DragCoefficient not found");
-
-                var pool = AccessTools.Method(typeof(Shot), "PrepareToPool");
-                if (pool == null) Log.Error("Trajectories: Shot.PrepareToPool not found");
-                else Plugin.Harmony.Patch(pool, prefix: new HarmonyMethod(typeof(ShotTrails), nameof(PrepareToPoolPrefix)));
-            }
-            catch (Exception ex) { Log.ErrorOnce("trajectories.shots.patch", ex); }
+            Hooks.Enable(new FiredPatch());
+            Hooks.Enable(new ChildPatch());
+            Hooks.Enable(new MuzzlePatch());
+            Hooks.Enable(new PoolPatch());
         }
 
         private static bool _firing;
@@ -142,81 +126,109 @@ namespace Bliss.Features.Trajectories
         private static Transform _muzzleFrom, _weapon;
         private static Vector3 _muzzleDir;
 
-        private static void InitiateShotPrefix(EFT.Player.FirearmController __instance, Vector3 fireportPosition, Vector3 shotDirection)
-        {
-            _firing = true;
-            _muzzle = fireportPosition;
-            _muzzleDir = shotDirection.sqrMagnitude > 1e-6f ? shotDirection.normalized : Vector3.zero;
-            _muzzleFrom = _weapon = null;
-            try { _muzzleFrom = __instance?.CurrentFireport?.Original; } catch { }
-            try { _weapon = __instance?.WeaponRoot; } catch { }
-        }
-        private static Exception InitiateShotFinalizer(Exception __exception) { _firing = false; return __exception; }
+        private static bool WantBullets => WantMyBullets || WantAllBullets;
 
-        private static void CreateShotPostfix(Shot __result, string player, EFT.InventoryLogic.Item weapon)
+        private sealed class MuzzlePatch : ModulePatch
         {
-            try
+            protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(EFT.Player.FirearmController), nameof(EFT.Player.FirearmController.InitiateShot));
+
+            [PatchPrefix]
+            private static void Prefix(EFT.Player.FirearmController __instance, UnityEngine.Vector3 fireportPosition, UnityEngine.Vector3 shotDirection)
             {
-                if (__result == null || !GameState.InRaid) return;
-                var me = GameState.Local;
-                bool mine = me != null && player == me.ProfileId;
-                if (weapon is EFT.InventoryLogic.ThrowWeap)
+                if (!WantBullets) return;
+                _firing = true;
+                _muzzle = fireportPosition;
+                _muzzleDir = ((Vector3)shotDirection).normalized;
+                _muzzleFrom = _weapon = null;
+                try { _muzzleFrom = __instance?.CurrentFireport?.Original; } catch { }
+                try { _weapon = __instance?.WeaponRoot; } catch { }
+            }
+
+            [PatchFinalizer]
+            private static Exception Finalizer(Exception __exception) { _firing = false; return __exception; }
+        }
+
+        private sealed class FiredPatch : ModulePatch
+        {
+            protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(BallisticsCalculator), nameof(BallisticsCalculator.CreateShot));
+
+            [PatchPostfix]
+            private static void Postfix(Shot __result, EFT.InventoryLogic.Item weapon)
+            {
+                if ((!WantBullets && !WantFragments) || __result == null || !GameState.InRaid) return;
+                try
                 {
-                    if (WantFragments && (mine || WantOthersFragments))
+                    bool mine = Ballistics.Mine(__result);
+                    if (weapon is EFT.InventoryLogic.ThrowWeap)
                     {
-                        if (FragmentBounces > 0) TrackFake(__result, mine);
-                        else Track(__result, TrailKind.Fragment, mine, 0);
+                        if (WantFragments && (mine || WantOthersFragments))
+                        {
+                            if (FragmentBounces > 0) TrackFake(__result, mine);
+                            else Track(__result, TrailKind.Fragment, mine, 0);
+                        }
+                        return;
                     }
-                    return;
+                    if (!(mine ? WantBullets : WantAllBullets)) return;
+                    var t = Track(__result, TrailKind.Bullet, mine, 0);
+                    if (t != null && _firing)
+                    {
+                        t.HasMuzzle = true; t.Muzzle = _muzzle; t.MuzzleFrom = _muzzleFrom;
+                        t.MuzzleDir = _muzzleDir; t.Weapon = _weapon;
+                    }
                 }
-                if (!WantMyBullets && !WantAllBullets) return;
-                if (!(mine ? (WantMyBullets || WantAllBullets) : WantAllBullets)) return;
-                var t = Track(__result, TrailKind.Bullet, mine, 0);
-                if (t != null && _firing)
+                catch (Exception ex) { Log.ErrorOnce("trajectories.shots.create", ex); }
+            }
+        }
+
+        private sealed class ChildPatch : ModulePatch
+        {
+            protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(Shot), nameof(Shot.CreateFragments));
+
+            [PatchPostfix]
+            private static void Postfix(Shot __instance)
+            {
+                try
                 {
-                    t.HasMuzzle = true; t.Muzzle = _muzzle; t.MuzzleFrom = _muzzleFrom;
-                    t.MuzzleDir = _muzzleDir; t.Weapon = _weapon;
+                    if (_live.Count == 0 || !_live.TryGetValue(__instance.Pointer, out var p)) return;
+                    if (p.Kind == TrailKind.Bullet && !WantRicochets) return;
+                    Collider from = null;
+                    try { from = __instance.HitCollider; } catch { }
+                    var parts = __instance.Fragments;
+                    for (int i = 0; i < parts.Count; i++)
+                    {
+                        var t = Track(parts[i], p.Kind, p.Mine, p.Depth + 1, from);
+                        if (t != null) t.Root = p.Root ?? p;
+                    }
                 }
+                catch (Exception ex) { Log.ErrorOnce("trajectories.shots.child", ex); }
             }
-            catch (Exception ex) { Log.ErrorOnce("trajectories.shots.create", ex); }
         }
 
-        private static void CreateChildPostfix(Shot __result, Shot parent)
+        private sealed class PoolPatch : ModulePatch
         {
-            try
-            {
-                if (__result == null || parent == null || !_live.TryGetValue(parent, out var p)) return;
-                if (p.Kind == TrailKind.Bullet && !WantRicochets) return;
-                Collider from = null;
-                try { from = parent.HitCollider; } catch { }
-                var t = Track(__result, p.Kind, p.Mine, p.Depth + 1, from);
-                if (t != null) t.Root = p.Root ?? p;
-            }
-            catch (Exception ex) { Log.ErrorOnce("trajectories.shots.child", ex); }
-        }
+            protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(Shot), nameof(Shot.PrepareToPool));
 
-        private static void PrepareToPoolPrefix(Shot __instance)
-        {
-            try
+            [PatchPrefix]
+            private static void Prefix(Shot __instance)
             {
-                if (__instance != null && _live.TryGetValue(__instance, out var t)) Finish(t);
+                try { if (_live.Count > 0 && _live.TryGetValue(__instance.Pointer, out var t)) Finish(t); }
+                catch (Exception ex) { Log.ErrorOnce("trajectories.shots.pool", ex); }
             }
-            catch (Exception ex) { Log.ErrorOnce("trajectories.shots.pool", ex); }
         }
 
         private static Trail Track(Shot shot, TrailKind kind, bool mine, int depth, Collider from = null)
         {
-            if (_live.ContainsKey(shot)) return null;
+            if (_live.ContainsKey(shot.Pointer)) return null;
             if (Trails.Count >= MaxTrails) DropOldest();
             var t = new Trail { Kind = kind, Mine = mine, Depth = depth, Shot = shot, Born = Time.time };
             Trails.Add(t);
-            _live[shot] = t;
+            _live[shot.Pointer] = t;
             Copy(t);
             try { Predict(t, shot, from); } catch (Exception ex) { t.Predicted.Clear(); Log.ErrorOnce("trajectories.shots.predict", ex); }
             return t;
         }
 
-        // Made up fragment ricochets
+        // Fragment ricochets
 
         private const float FakeRange = 40f;
         private const float BounceKeep = 0.7f;
@@ -224,7 +236,6 @@ namespace Bliss.Features.Trajectories
 
         private static void TrackFake(Shot shot, bool mine)
         {
-            if (!EnsureMask()) return;
             Vector3 pos = shot.StartPosition, v = shot.StartVelocity;
             float speed = v.magnitude;
             if (speed < 1f) return;
@@ -237,7 +248,7 @@ namespace Bliss.Features.Trajectories
             float scatter = Mathf.Clamp01(FragmentScatter);
             for (int b = 0; b <= FragmentBounces && left > 0.2f; b++)
             {
-                if (!Physics.Raycast(pos, dir, out var hit, left, _hitMask, QueryTriggerInteraction.Ignore))
+                if (!Physics.Raycast(pos, dir, out var hit, left, Ballistics.HitMask, QueryTriggerInteraction.Ignore))
                 {
                     t.Predicted.Add(pos + dir * left);
                     length += left;
@@ -260,23 +271,10 @@ namespace Bliss.Features.Trajectories
             Trails.Add(t);
         }
 
-        private static bool EnsureMask()
-        {
-            if (!_haveMask)
-            {
-                _haveMask = true;
-                var f = AccessTools.Field(typeof(BallisticsCalculatorConstants), "HitMask");
-                _hitMask = f != null ? ((LayerMask)f.GetValue(null)).value : 0;
-                if (_hitMask == 0) Log.Error("Trajectories: BallisticsCalculatorConstants.HitMask not found");
-            }
-            return _hitMask != 0;
-        }
+        // Flight
 
         private const float Step = 0.01f;
-        private static Func<float, float> _g1;
-        private static int _hitMask;
-        private static bool _haveMask;
-        private static readonly RaycastHit[] _hits = new RaycastHit[32];
+        private static readonly Il2CppStructArray<RaycastHit> _hits = new Il2CppStructArray<RaycastHit>(32);
 
         private static void Predict(Trail t, Shot s, Collider from)
         {
@@ -306,17 +304,18 @@ namespace Bliss.Features.Trajectories
 
         private static void Simulate(Trail t, Shot s, Vector3 pos, Vector3 v, Collider from, float life)
         {
-            if (!EnsureMask() || v.sqrMagnitude < 1f) return;
+            if (v.sqrMagnitude < 1f) return;
 
             float massKg = s.BulletMassGram / 1000f;
             float dM = s.BulletDiameterMilimeters / 1000f;
             float bcIn = s.BallisticCoefficient;
             bool straight = Weapons.WeaponFeature.IsStraight(s);
-            bool drag = !straight && _g1 != null && massKg > 0f && dM > 0f && bcIn > 0f;
+            bool drag = !straight && massKg > 0f && dM > 0f && bcIn > 0f;
             float bc = drag ? massKg * 0.0014223f / (dM * dM * bcIn) : 0f;
             float slowdown = 1.2f * (dM * dM * Mathf.PI / 4f);
             float massX2 = massKg * 2f;
-            Vector3 g = straight ? Vector3.zero : Physics.gravity;
+            // Bots have no drop
+            Vector3 g = straight || (s.TrajectoryInfo?._isBot ?? false) ? Vector3.zero : Physics.gravity;
 
             var shooter = s.Player;
             int steps = Mathf.CeilToInt(Mathf.Clamp(life, 0.1f, 4f) / Step);
@@ -327,7 +326,7 @@ namespace Bliss.Features.Trajectories
                 float speed = v.magnitude;
                 if (speed < 1f) break;
                 Vector3 a = g;
-                if (drag) a += (slowdown * -(_g1(speed) * bc) * speed * speed / massX2) * (v / speed);
+                if (drag) a += (slowdown * -(Ballistics.Drag(speed) * bc) * speed * speed / massX2) * (v / speed);
                 Vector3 next = pos + v * Step + 5e-5f * a;
                 v += a * Step;
 
@@ -349,17 +348,18 @@ namespace Bliss.Features.Trajectories
             Vector3 d = b - a;
             float len = d.magnitude;
             if (len < 1e-4f) return false;
-            int n = Physics.RaycastNonAlloc(a, d / len, _hits, len, _hitMask);
+            int n = Physics.RaycastNonAlloc(a, d / len, _hits, len, Ballistics.HitMask);
             float best = float.MaxValue;
             bool found = false;
             for (int i = 0; i < n; i++)
             {
                 var h = _hits[i];
-                if (h.distance >= best || h.collider == null || h.distance <= 0f) continue;
-                if (from != null && h.collider == from) continue;
+                if (h.distance >= best || h.distance <= 0f) continue;
+                var c = h.collider;
+                if (c == null || (from != null && c == from)) continue;
                 if (shooter != null)
                 {
-                    try { if (shooter.HasBodyPartCollider(h.collider)) continue; } catch { }
+                    try { if (shooter.HasBodyPartCollider(c)) continue; } catch { }
                 }
                 best = h.distance;
                 point = h.point;
@@ -431,7 +431,7 @@ namespace Bliss.Features.Trajectories
             if (t.Shot != null)
             {
                 try { Copy(t); } catch { }
-                _live.Remove(t.Shot);
+                _live.Remove(t.Shot.Pointer);
                 t.Shot = null;
             }
             if (t.Ended < 0f) t.Ended = Time.time;
@@ -442,7 +442,7 @@ namespace Bliss.Features.Trajectories
             for (int i = 0; i < Trails.Count; i++)
                 if (Trails[i].Shot == null) { Trails.RemoveAt(i); return; }
             var t = Trails[0];
-            if (t.Shot != null) _live.Remove(t.Shot);
+            if (t.Shot != null) _live.Remove(t.Shot.Pointer);
             Trails.RemoveAt(0);
         }
 
@@ -478,7 +478,7 @@ namespace Bliss.Features.Trajectories
                     else gone = _dropped.Contains(t.Root);
                 }
                 if (!gone) { Trails[w++] = t; continue; }
-                if (t.Shot != null) { _live.Remove(t.Shot); t.Shot = null; }
+                if (t.Shot != null) { _live.Remove(t.Shot.Pointer); t.Shot = null; }
             }
             Trails.RemoveRange(w, Trails.Count - w);
             _dropped.Clear();

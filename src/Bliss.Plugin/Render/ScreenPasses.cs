@@ -1,264 +1,171 @@
 using System;
-using System.Collections.Generic;
-using System.Reflection;
-using System.Reflection.Emit;
 using Bliss.Core;
-using HarmonyLib;
+using RenderStackStructure.Core;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 namespace Bliss.Render
 {
     public enum ScreenFlip { Auto, Always, Never }
 
-    internal sealed class ScreenPasses : MonoBehaviour
+    // After the game's effects
+    internal sealed class ScreenPasses
     {
-        public delegate void Pass(RenderTexture src, RenderTexture dst, bool flip);
+        public delegate void Pass(CommandBuffer cmd, RenderTargetIdentifier src, RenderTargetIdentifier dst, RenderTextureDescriptor size, bool flip);
+
+        public delegate void Layer(CommandBuffer cmd, Camera cam, RenderTargetIdentifier dst, int width, int height);
 
         public static ScreenFlip Flip = ScreenFlip.Auto;
 
         public const int Sky = 0, Filter = 1;
-        private static readonly Pass[] _slots = new Pass[2];
-        private static readonly int[] _setFrame = new int[2];
-        private static ScreenPasses _on;
-        private static Camera _cam;
-        private static bool _inGame;
+        public const int Ghosts = 0, Chams = 1;
 
-        public static void Set(Camera cam, int slot, Pass pass)
+        public static readonly ScreenPasses Main = new ScreenPasses("Bliss", false), Scope = new ScreenPasses("Bliss.Scope", true);
+
+        private static readonly int TempA = Shader.PropertyToID("_BlissPicA"), TempB = Shader.PropertyToID("_BlissPicB");
+
+        private readonly string _name;
+        private readonly bool _optic;
+        private readonly Pass[] _slots = new Pass[2];
+        private readonly int[] _setAt = new int[2];
+        private readonly Layer[] _layers = new Layer[2];
+        private readonly int[] _layerAt = new int[2];
+        private CommandBuffer _cmd;
+        private FeatureContext _on;
+        private InjectionPoint _point;
+        private OrderedBufferCollection _order;
+        private Camera _cam;
+        private bool _drawn;
+
+        private ScreenPasses(string name, bool optic) { _name = name; _optic = optic; }
+
+        public void Set(int slot, Pass pass) { _slots[slot] = pass; _setAt[slot] = Time.frameCount; }
+
+        public void Set(int slot, Layer layer) { _layers[slot] = layer; _layerAt[slot] = Time.frameCount; }
+
+        private bool Any => _layers[Ghosts] != null || _layers[Chams] != null || _slots[Sky] != null || _slots[Filter] != null;
+
+        internal static void Init() => Camera.onPreRender += (Camera.CameraCallback)new Action<Camera>(Record);
+
+        internal static void Refresh()
         {
-            _slots[slot] = pass;
-            _setFrame[slot] = Time.frameCount;
-            if (cam != null && cam != _cam)
-            {
-                if (_on != null) _on.enabled = false;
-                _on = null;
-                _upscaler = null;
-                _cam = cam;
-            }
-            bool any = LastFresh() >= 0;
-            _inGame = any && _cam != null && InGameReady(_cam);
-            if (!any || _cam == null || _inGame)
-            {
-                if (_on != null) _on.enabled = false;
-                if (_inGame) Report(_cam, true, FlipNow(true));
-                return;
-            }
-            if (_on == null)
-            {
-                _on = _cam.GetComponent<ScreenPasses>();
-                if (_on == null) _on = _cam.gameObject.AddComponent<ScreenPasses>();
-            }
-            _on.enabled = true;
+            Main.Refresh(GameCamera.Current);
+            Scope.Refresh(GameCamera.Optic);
         }
 
-        private static bool Fresh(int i) => _slots[i] != null && Time.frameCount - _setFrame[i] <= 1;
-
-        private static int LastFresh()
+        private void Refresh(Camera cam)
         {
-            for (int i = _slots.Length - 1; i >= 0; i--) if (Fresh(i)) return i;
-            return -1;
+            int frame = Time.frameCount;
+            for (int i = 0; i < _slots.Length; i++) if (_setAt[i] != frame) _slots[i] = null;
+            for (int i = 0; i < _layers.Length; i++) if (_layerAt[i] != frame) _layers[i] = null;
+            Attach(cam);
         }
 
-        private static int _reported = -1;
+        // Render stack
 
-        private static void Report(Camera cam, bool inGame, bool flip)
-        {
-            int key = (inGame ? 1 : 0) + (flip ? 2 : 0) + 4 * (int)Flip;
-            if (key == _reported) return;
-            _reported = key;
-            string at = inGame ? "inside the game upscaler's last draw" : "as the last image effect";
-            string mode = Flip == ScreenFlip.Auto ? "" : " (Flip screen effects: " + Flip + ")";
-            Log.Detail("Screen passes " + at + " on '" + (cam != null ? cam.name : "?") + "', picture " + (flip ? "flipped" : "not flipped") + mode);
-        }
-
-        // The games upscaler
-
-        private static Type _ssaaType;
-        private static FieldInfo _flippedV, _drawMaterial;
-        private static Behaviour _upscaler;
-        private static bool _hooked;
-        private static int _wrapped;
-
-        public static void Install()
+        private void Attach(Camera cam)
         {
             try
             {
-                _ssaaType = AccessTools.TypeByName("SSAAImpl");
-                if (_ssaaType == null) { Log.Info("Screen passes: no game upscaler, effects run as the camera's last image effect"); return; }
-                _flippedV = AccessTools.Field(_ssaaType, "FlippedV");
-                _drawMaterial = AccessTools.Field(_ssaaType, "RenderTextureMaterialBicubic2");
-                var draw = AccessTools.Method(_ssaaType, "OnRenderImage", new[] { typeof(RenderTexture), typeof(RenderTexture) });
-                if (draw == null) { Log.Info("Screen passes: game upscaler has no draw to hook, effects run as the camera's last image effect"); return; }
-                Plugin.Harmony.Patch(draw,
-                    postfix: new HarmonyMethod(typeof(ScreenPasses), nameof(DrawPostfix)),
-                    transpiler: new HarmonyMethod(typeof(ScreenPasses), nameof(DrawTranspiler)));
-                _hooked = _wrapped > 0 && _drawMaterial != null;
-                if (_hooked) Log.Detail("Screen passes: hooked the game upscaler's last draw");
-                else Log.Info("Screen passes: game upscaler's draw not recognized, effects run as the camera's last image effect");
+                if (!Any || cam == null) { Detach(); return; }
+                var box = RenderStackDataContainer.Instance;
+                var renderer = box != null && RenderStackInstance.IsInitialized ? RenderStackInstance.FindRenderer(_optic ? box.OpticCamera : box.FpsCamera) : null;
+                if (renderer == null || renderer.Camera != cam) { Detach(); return; }
+
+                var context = renderer._context;
+                if (context != _on)
+                {
+                    Detach();
+                    var point = renderer._imageEffects._injectionPoint;
+                    _cmd ??= new CommandBuffer { name = _name };
+                    context.AddCommandBuffer(point, _cmd);
+                    _on = context;
+                    _point = point;
+                    _cam = cam;
+                    _order = context._renderOrderManager._map.TryGetValue(point, out var order) ? order : null;
+                }
+                else if (!Last())
+                {
+                    _on.RemoveCommandBuffer(_point, _cmd);
+                    _on.AddCommandBuffer(_point, _cmd);
+                }
             }
-            catch (Exception ex)
+            catch (Exception ex) { Log.ErrorOnce("screenpass.attach", ex); Detach(); }
+        }
+
+        private bool Last()
+        {
+            var list = _order?._containers;
+            if (list == null) return true;
+            for (int i = list.Count - 1; i >= 0; i--)
             {
-                _hooked = false;
-                Log.Info("Screen passes: couldn't hook the game upscaler (" + ex.Message + "), effects run as the camera's last image effect");
+                var c = list[i];
+                if (c.Point == _point) return c.Buffer == _cmd;
             }
+            return false;
         }
 
-        private static IEnumerable<CodeInstruction> DrawTranspiler(IEnumerable<CodeInstruction> code)
+        private void Detach()
         {
-            var setTexture = AccessTools.Method(typeof(Material), nameof(Material.SetTexture), new[] { typeof(string), typeof(Texture) });
-            var hook = AccessTools.Method(typeof(ScreenPasses), nameof(SetPicture));
-            var list = new List<CodeInstruction>(code);
-            _wrapped = 0;
-            for (int i = 2; i < list.Count; i++)
-            {
-                if (!list[i].Calls(setTexture) || list[i - 2].opcode != OpCodes.Ldstr || list[i - 2].operand as string != "_MainTex") continue;
-                list[i].opcode = OpCodes.Call;
-                list[i].operand = hook;
-                _wrapped++;
-            }
-            return list;
+            if (_on == null) return;
+            try { _on.RemoveCommandBuffer(_point, _cmd); } catch { }
+            _on = null;
+            _point = null;
+            _order = null;
+            _cam = null;
+            _cmd.Clear();
+            _drawn = false;
         }
 
-        private static bool InGameReady(Camera cam)
+        // Recording
+
+        private static void Record(Camera cam)
         {
-            if (_upscaler == null && _ssaaType != null) _upscaler = cam.GetComponent(_ssaaType) as Behaviour;
-            return _hooked && _upscaler != null && _upscaler.isActiveAndEnabled;
+            if (cam == null) return;
+            if (cam == Main._cam) Main.Record();
+            else if (cam == Scope._cam) Scope.Record();
         }
 
-        private static RenderTexture _lent;
-        private static Texture _lentFrom;
-        private static readonly int MainTex = Shader.PropertyToID("_MainTex");
-
-        internal static void SetPicture(Material mat, string name, Texture tex) => mat.SetTexture(name, Picture(mat, tex));
-
-        private static Texture Picture(Material mat, Texture tex)
+        private void Record()
         {
-            if (_lent != null) { RenderTexture.ReleaseTemporary(_lent); _lent = null; }
+            if (_drawn) { _cmd.Clear(); _drawn = false; }
+            if (_on == null || !Any) return;
+            _drawn = true;
             try
             {
-                var src = tex as RenderTexture;
-                if (!_inGame || src == null || _upscaler == null || !ReferenceEquals(_drawMaterial?.GetValue(_upscaler), mat)) return tex;
-                _scaled = false;
-                _finalDst = null;
-                var result = Run(src, null, false, FlipNow(true));
-                if (result == src) return tex;
-                _lent = result;
-                _lentFrom = tex;
-                return result;
+                var size = _on.GetActiveTargetDescriptor(_point);
+                size.depthBufferBits = 0;
+                size.msaaSamples = 1;
+                size.useMipMap = false;
+                size.autoGenerateMips = false;
+                var target = _on.GetCameraTarget(_point);
+                RunPasses(size, target);
+                foreach (var layer in _layers) layer?.Invoke(_cmd, _cam, target, size.width, size.height);
             }
-            catch (Exception ex) { Log.ErrorOnce("screenpass.game", ex); return tex; }
+            catch (Exception ex) { Log.ErrorOnce("screenpass.record", ex); _cmd.Clear(); }
         }
 
-        private static void DrawPostfix(object __instance)
+        private void RunPasses(RenderTextureDescriptor size, RenderTargetIdentifier target)
         {
-            if (_lent == null) return;
-            try
-            {
-                var mat = _drawMaterial?.GetValue(__instance) as Material;
-                if (mat != null && mat.GetTexture(MainTex) == _lent) mat.SetTexture(MainTex, _lentFrom);
-            }
-            catch { }
-            RenderTexture.ReleaseTemporary(_lent);
-            _lent = null;
-            _lentFrom = null;
-        }
+            int last = -1;
+            for (int i = 0; i < _slots.Length; i++) if (_slots[i] != null) last = i;
+            if (last < 0) return;
 
-        private static bool FlipNow(bool inGame)
-        {
-            if (Flip == ScreenFlip.Always) return true;
-            if (Flip == ScreenFlip.Never || inGame) return false;
-            if (!SystemInfo.graphicsUVStartsAtTop || _upscaler == null || !_upscaler.isActiveAndEnabled) return false;
-            try { return _flippedV == null || !(bool)_flippedV.GetValue(_upscaler); }
-            catch { return true; }
-        }
-
-        // Drawing
-
-        private static RenderTexture _finalDst;
-        private static bool _scaled;
-        private static Material _copy;
-
-        public static void Blit(RenderTexture src, RenderTexture dst, Material mat, int pass = 0)
-        {
-            if (!_scaled || dst != _finalDst) { Graphics.Blit(src, dst, mat, pass); return; }
-            mat.mainTexture = src;
-            Quad(dst, mat, pass, false);
-        }
-
-        private static void Quad(RenderTexture dst, Material mat, int pass, bool flipV)
-        {
-            int w = dst != null ? dst.width : Screen.width, h = dst != null ? dst.height : Screen.height;
-            Graphics.SetRenderTarget(dst);
-            GL.Viewport(new Rect(0f, 0f, w, h));
-            GL.PushMatrix();
-            GL.LoadOrtho();
-            mat.SetPass(pass);
-            float v0 = flipV ? 1f : 0f, v1 = flipV ? 0f : 1f;
-            GL.Begin(GL.QUADS);
-            GL.TexCoord2(0f, v0); GL.Vertex3(0f, 0f, 0f);
-            GL.TexCoord2(0f, v1); GL.Vertex3(0f, 1f, 0f);
-            GL.TexCoord2(1f, v1); GL.Vertex3(1f, 1f, 0f);
-            GL.TexCoord2(1f, v0); GL.Vertex3(1f, 0f, 0f);
-            GL.End();
-            GL.PopMatrix();
-        }
-
-        private static void Copy(RenderTexture src, RenderTexture dst, bool flip)
-        {
-            if (_copy == null)
-            {
-                var sh = Shader.Find("Hidden/BlitCopy");
-                if (sh != null) _copy = new Material(sh) { hideFlags = HideFlags.DontSave };
-            }
-            if (_copy == null || (!flip && !(_scaled && dst == _finalDst))) { Graphics.Blit(src, dst); return; }
-            _copy.mainTexture = src;
-            Quad(dst, _copy, 0, flip);
-        }
-
-        private static RenderTexture Run(RenderTexture src, RenderTexture dst, bool toDst, bool flip)
-        {
-            int last = LastFresh();
-            if (last < 0)
-            {
-                if (!toDst) return src;
-                Copy(src, dst, flip);
-                return dst;
-            }
-            var desc = src.descriptor;
-            desc.depthBufferBits = 0;
-            desc.msaaSamples = 1;
-            desc.bindMS = false;
-            desc.enableRandomWrite = false;
-            desc.useMipMap = false;
-            desc.autoGenerateMips = false;
-            RenderTexture cur = src, held = null;
-            bool first = true;
+            _cmd.GetTemporaryRT(TempA, size, FilterMode.Bilinear);
+            _cmd.Blit(_on.GetCurrentActive(_point), TempA);
+            int from = TempA;
+            bool flip = Flip == ScreenFlip.Always;
             for (int i = 0; i <= last; i++)
             {
-                if (!Fresh(i)) continue;
-                bool intoDst = i == last && toDst;
-                RenderTexture to = intoDst ? dst : RenderTexture.GetTemporary(desc);
-                bool f = first && flip;
-                try { _slots[i](cur, to, f); }
-                catch (Exception ex) { Log.ErrorOnce("screenpass." + i, ex); Copy(cur, to, f); }
-                if (held != null) RenderTexture.ReleaseTemporary(held);
-                held = intoDst ? null : to;
-                cur = to;
-                first = false;
+                if (_slots[i] == null) continue;
+                if (i == last) { _slots[i](_cmd, from, target, size, flip); break; }
+                _cmd.GetTemporaryRT(TempB, size, FilterMode.Bilinear);
+                _slots[i](_cmd, from, TempB, size, flip);
+                from = TempB;
+                flip = false;
             }
-            return cur;
-        }
-
-        private Camera _self;
-
-        private void OnRenderImage(RenderTexture src, RenderTexture dst)
-        {
-            if (_self == null) _self = GetComponent<Camera>();
-            Rect r = _self != null ? _self.rect : new Rect(0f, 0f, 1f, 1f);
-            _scaled = r.width < 0.999f || r.height < 0.999f;
-            _finalDst = dst;
-            bool flip = FlipNow(false);
-            Report(_self, false, flip);
-            Run(src, dst, true, flip);
+            _cmd.ReleaseTemporaryRT(TempA);
+            if (from == TempB) _cmd.ReleaseTemporaryRT(TempB);
         }
     }
 }

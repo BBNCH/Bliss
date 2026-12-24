@@ -1,9 +1,10 @@
 using System;
-using System.Collections.Generic;
 using System.Reflection;
 using Bliss.Core;
 using EFT.InputSystem;
 using HarmonyLib;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
+using SPTushonka.Reflection.Patching;
 
 namespace Bliss.Menu
 {
@@ -17,25 +18,28 @@ namespace Bliss.Menu
         {
             if (_applied) return;
             _applied = true;
-            try
-            {
-                MethodInfo target = AccessTools.Method(typeof(InputNodeAbstract), "TranslateInput");
-                if (target == null) { Log.Error("Input block: InputNodeAbstract.TranslateInput not found; menu won't block game input"); return; }
-                Plugin.Harmony.Patch(target, prefix: new HarmonyMethod(typeof(InputBlockPatch), nameof(Prefix)));
-                Log.Detail("Input block patch applied");
-            }
-            catch (Exception ex) { Log.ErrorOnce("input-block.patch", ex); }
+            Hooks.Enable(new InputPatch());
         }
 
-        private static bool Prefix(InputNodeAbstract __instance, List<ECommand> commands, ref float[] axes, ref ECursorResult shouldLockCursor)
+        private sealed class InputPatch : ModulePatch
         {
-            if (!(__instance is InputTree)) return true;
-            bool menu = MenuSystem.IsOpen;
-            if (!menu && !BlockForCamera) return true;
-            commands?.Clear();
-            if (axes != null) Array.Clear(axes, 0, axes.Length);
-            shouldLockCursor = menu ? ECursorResult.ShowCursor : ECursorResult.LockCursor;
-            return false;
+            protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(InputNodeAbstract), nameof(InputNodeAbstract.TranslateInput));
+
+            [PatchPrefix]
+            private static bool Prefix(InputNodeAbstract __instance, Il2CppSystem.Collections.Generic.List<ECommand> commands,
+                ref Il2CppStructArray<float> axes, ref ECursorResult shouldLockCursor)
+            {
+                bool menu = MenuSystem.IsOpen;
+                if ((!menu && !BlockForCamera) || !(__instance is InputTree)) return true;
+                try
+                {
+                    commands?.Clear();
+                    if (axes != null) axes.AsSpan().Clear();
+                }
+                catch (Exception ex) { Log.ErrorOnce("input-block", ex); }
+                shouldLockCursor = menu ? ECursorResult.ShowCursor : ECursorResult.LockCursor;
+                return false;
+            }
         }
     }
 }

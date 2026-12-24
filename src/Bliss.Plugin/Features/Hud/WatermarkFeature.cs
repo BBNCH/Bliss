@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
-using BepInEx.Bootstrap;
 using Bliss.Core;
 using Bliss.Features.Loot;
 using Bliss.Game;
@@ -14,7 +13,7 @@ using UnityEngine;
 
 namespace Bliss.Features.Hud
 {
-    [Phase(8)]
+    [Order(200)]
     public sealed class WatermarkFeature : Feature
     {
         public sealed class Config

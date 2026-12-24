@@ -1,15 +1,17 @@
 using System;
+using System.Reflection;
 using Bliss.Core;
 using Bliss.Game;
 using Bliss.Menu;
 using Bliss.Render;
 using EFT;
 using HarmonyLib;
+using SPTushonka.Reflection.Patching;
 using UnityEngine;
 
 namespace Bliss.Features.General
 {
-    [Phase(4)]
+    [Order(30)]
     public sealed class GeneralFeature : Feature
     {
         public enum CrossStyle { Cross, CrossDot, Dot, Circle }
@@ -37,25 +39,14 @@ namespace Bliss.Features.General
 
         // Setup
 
-        public override void Init()
-        {
-            foreach (var name in new[] { "TryQuitApplication", "QuitApplication" })
-            {
-                try
-                {
-                    var m = AccessTools.Method(typeof(AFKMonitor), name);
-                    if (m == null) Log.Error($"General: AFKMonitor.{name} not found");
-                    else Plugin.Harmony.Patch(m, prefix: new HarmonyMethod(typeof(GeneralFeature), nameof(AfkPrefix)));
-                }
-                catch (Exception ex) { Log.ErrorOnce("general.afk." + name, ex); }
-            }
-        }
+        public override void Init() => Hooks.Enable(new AfkPatch());
 
-        private static bool AfkPrefix()
+        private sealed class AfkPatch : ModulePatch
         {
-            if (!_cfg.NoAfk) return true;
-            Log.Detail("General: AFK quit skipped");
-            return false;
+            protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(AFKMonitor), nameof(AFKMonitor.TryQuitApplication));
+
+            [PatchPrefix]
+            private static bool Prefix() => !_cfg.NoAfk;
         }
 
         public override void ListActive(System.Collections.Generic.List<string> into)
@@ -97,7 +88,7 @@ namespace Bliss.Features.General
             if (fp == null) return false;
             Vector3 o = fp.position, d = fc.WeaponDirection;
             if (d.sqrMagnitude < 0.5f) return false;
-            Vector3 p = Physics.Raycast(o, d, out var hit, 1000f, GameState.LineOfSightMask) ? hit.point : o + d * 300f;
+            Vector3 p = Physics.Raycast(o, d, out var hit, 1000f, GameState.LineOfSightMask, QueryTriggerInteraction.Ignore) ? hit.point : o + d * 300f;
             return GameCamera.WorldToScreen(p, out screen);
         }
 
