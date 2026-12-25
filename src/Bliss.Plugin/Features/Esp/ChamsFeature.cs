@@ -84,6 +84,8 @@ namespace Bliss.Features.Esp
             public readonly List<Renderer> All = new List<Renderer>();
             public readonly List<Material[]> Mats = new List<Material[]>();
             public readonly List<Material[]> Real = new List<Material[]>();
+            public readonly List<bool[]> Clear = new List<bool[]>();
+            public readonly List<CollimatorSight> Reticles = new List<CollimatorSight>();
             public bool Seen;
             public readonly HashSet<Renderer> Hidden = new HashSet<Renderer>();
         }
@@ -174,7 +176,8 @@ namespace Bliss.Features.Esp
 
             _scanBudget = ScansPerFrame;
             foreach (var t in _players.Values) t.Seen = false;
-            if (_cfg.Self.Enabled && GameState.Local != null) Touch(GameState.Local, 0);
+            if (_selfOn != _cfg.Self.Enabled) { _selfOn = _cfg.Self.Enabled; Rescan(); }
+            if (GameState.Local != null) Touch(GameState.Local, 0);
             if (_cfg.Enemies.Enabled && GameState.CombatAllowed)
                 foreach (var s in GameState.Players)
                     if (s.Player != null && s.Distance <= _cfg.MaxDistance) Touch(s.Player, 1);
@@ -197,12 +200,15 @@ namespace Bliss.Features.Esp
             ScreenPasses.Scope.Set(ScreenPasses.Chams, _onScope);
         }
 
-        private struct Draw { public Renderer R; public Material[] Mats; }
+        private bool _selfOn;
+
+        private struct Draw { public Renderer R; public Material[] Mats; public bool[] Clear; }
         private readonly List<Draw> _draws = new List<Draw>(512);
 
         private void Record(CommandBuffer cmd, Camera cam, RenderTargetIdentifier dst, int w, int h, bool self)
         {
             _draws.Clear();
+            bool any = self && _cfg.Self.Enabled, others = false;
             GeometryUtility.CalculateFrustumPlanes(cam, _planes);
             foreach (var kv in _players)
             {
@@ -211,10 +217,12 @@ namespace Bliss.Features.Esp
                 for (int i = 0; i < t.All.Count; i++)
                 {
                     var r = t.All[i];
-                    if (Drawable(r)) _draws.Add(new Draw { R = r, Mats = t.Mats[i] });
+                    if (!Drawable(r)) continue;
+                    _draws.Add(new Draw { R = r, Mats = t.Mats[i], Clear = t.Clear[i] });
+                    others |= t.Group != 0;
                 }
             }
-            if (_draws.Count == 0) return;
+            if (_draws.Count == 0 || !(any || others)) return;
 
             CameraGlobals.Write(cmd, cam, w, h);
             cmd.GetTemporaryRT(ID_RT, w, h, 24, FilterMode.Bilinear, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Default, 4);
@@ -224,7 +232,7 @@ namespace Bliss.Features.Esp
             for (int i = 0; i < _draws.Count; i++)
             {
                 var d = _draws[i];
-                for (int sm = 0; sm < d.Mats.Length; sm++) cmd.DrawRenderer(d.R, _composite, sm, 0);
+                for (int sm = 0; sm < d.Mats.Length; sm++) if (!d.Clear[sm]) cmd.DrawRenderer(d.R, _composite, sm, 0);
             }
 
             for (int i = 0; i < _draws.Count; i++)
@@ -236,6 +244,30 @@ namespace Bliss.Features.Esp
 
             cmd.Blit(ID_RT, dst, _composite, 2);
             cmd.ReleaseTemporaryRT(ID_RT);
+            if (self && others) DrawReticles(cmd, cam, dst);
+        }
+
+        // Reticle on top
+
+        private void DrawReticles(CommandBuffer cmd, Camera cam, RenderTargetIdentifier dst)
+        {
+            var me = GameState.Local;
+            if (me == null || !_players.TryGetValue(me, out var t) || t.Reticles.Count == 0) return;
+            bool set = false;
+            foreach (var s in t.Reticles)
+            {
+                if (s == null || !s.isActiveAndEnabled) continue;
+                var r = s.Renderer;
+                var m = s.Material;
+                if (r == null || m == null) continue;
+                if (!set)
+                {
+                    set = true;
+                    cmd.SetRenderTarget(dst);
+                    cmd.SetViewProjectionMatrices(cam.worldToCameraMatrix, cam.nonJitteredProjectionMatrix);
+                }
+                cmd.DrawRenderer(r, m, 0, 0);
+            }
         }
 
         private static readonly Il2CppStructArray<Plane> _planes = new Il2CppStructArray<Plane>(6);
@@ -287,7 +319,8 @@ namespace Bliss.Features.Esp
                 for (int i = 0; i < t.All.Count; i++) if (t.All[i] != null) _prev[t.All[i]] = i;
             _prevMats.Clear(); _prevMats.AddRange(t.Mats);
             _prevReal.Clear(); _prevReal.AddRange(t.Real);
-            t.All.Clear(); t.Mats.Clear(); t.Real.Clear();
+            _prevClear.Clear(); _prevClear.AddRange(t.Clear);
+            t.All.Clear(); t.Mats.Clear(); t.Real.Clear(); t.Clear.Clear(); t.Reticles.Clear();
             var player = key as Player;
             var corpse = key as Corpse;
             var body = player != null ? player.PlayerBody : corpse != null ? corpse.PlayerBody : null;
@@ -318,24 +351,31 @@ namespace Bliss.Features.Esp
                 var r = _scan[k];
                 if (r == null || r is LineRenderer || r is TrailRenderer || r is ParticleSystemRenderer) continue;
                 bool weapon = k >= bodyCount || IsWeapon(r);
-                bool colored = g.Weapons || !weapon;
+                bool colored = (g.Weapons || !weapon) && (t.Group != 0 || _cfg.Self.Enabled);
 
                 Material[] real, mats;
-                if (_prev.TryGetValue(r, out int was) && SameMaterials(r, _prevReal[was]) && Colored(_prevMats[was], _prevReal[was]) == colored)
+                bool[] clear;
+                if (_prev.TryGetValue(r, out int was) && SameMaterials(r, _prevReal[was]) && Colored(_prevMats[was]) == colored)
                 {
-                    real = _prevReal[was]; mats = _prevMats[was];
+                    real = _prevReal[was]; mats = _prevMats[was]; clear = _prevClear[was];
                 }
                 else
                 {
                     real = RealMaterials(r);
                     if (real == null || real.Length == 0) continue;
                     mats = new Material[real.Length];
+                    clear = new bool[real.Length];
                     for (int i = 0; i < mats.Length; i++)
-                        mats[i] = colored && real[i] != null ? CopyFor(real[i], t.Group) : null;
+                    {
+                        var glass = weapon ? GlassOf(real[i]) : Glass.None;
+                        clear[i] = glass == Glass.Clear;
+                        mats[i] = colored && glass == Glass.None && real[i] != null ? CopyFor(real[i], t.Group) : null;
+                    }
                 }
-                t.All.Add(r); t.Mats.Add(mats); t.Real.Add(real);
+                t.All.Add(r); t.Mats.Add(mats); t.Real.Add(real); t.Clear.Add(clear);
+                if (t.Group == 0 && weapon && clear[0] && r.TryGetComponent<CollimatorSight>(out var sight)) t.Reticles.Add(sight);
 
-                if (t.Group == 0 && colored && _invisible != null) { Hide(r, real); t.Hidden.Add(r); }
+                if (t.Group == 0 && colored && _invisible != null) { Hide(r, real, mats); t.Hidden.Add(r); }
 
                 if (t.Group != 0 && r.allowOcclusionWhenDynamic) { r.allowOcclusionWhenDynamic = false; _noOcclusion.Add(r); }
             }
@@ -343,9 +383,23 @@ namespace Bliss.Features.Esp
             foreach (var r in _wasHidden) if (!t.Hidden.Contains(r)) Unhide(r);
         }
 
+        // Sight glass
+
+        private enum Glass { None, Clear, Lens }
+
+        private static Glass GlassOf(Material m)
+        {
+            if (m == null || m.shader == null) return Glass.None;
+            string shader = m.shader.name;
+            if (shader == "CW FX/Collimator") return Glass.Clear;
+            if (shader.StartsWith("CW FX/", StringComparison.Ordinal)) return Glass.Lens;
+            return m.renderQueue > 2500 ? Glass.Clear : Glass.None;
+        }
+
         private readonly HashSet<Renderer> _wasHidden = new HashSet<Renderer>();
         private readonly Dictionary<Renderer, int> _prev = new Dictionary<Renderer, int>(128);
         private readonly List<Material[]> _prevMats = new List<Material[]>(128), _prevReal = new List<Material[]>(128);
+        private readonly List<bool[]> _prevClear = new List<bool[]>(128);
 
         private bool SameMaterials(Renderer r, Material[] real)
         {
@@ -361,9 +415,9 @@ namespace Bliss.Features.Esp
             return true;
         }
 
-        private static bool Colored(Material[] mats, Material[] real)
+        private static bool Colored(Material[] mats)
         {
-            for (int i = 0; i < mats.Length; i++) if (real[i] != null) return mats[i] != null;
+            for (int i = 0; i < mats.Length; i++) if (mats[i] != null) return true;
             return false;
         }
 
@@ -382,17 +436,19 @@ namespace Bliss.Features.Esp
             return real;
         }
 
-        private void Hide(Renderer r, Material[] real)
+        private void Hide(Renderer r, Material[] real, Material[] mats)
         {
             _originals[r] = real;
             Bridge.Materials(r, _shared);
             bool allOurs = _shared.Count == real.Length;
-            for (int i = 0; allOurs && i < _shared.Count; i++) allOurs = _shared[i] == _invisible;
+            for (int i = 0; allOurs && i < _shared.Count; i++) allOurs = _shared[i] == Shown(real[i], mats[i]);
             if (allOurs) return;
             var inv = new Material[real.Length];
-            for (int i = 0; i < inv.Length; i++) inv[i] = _invisible;
+            for (int i = 0; i < inv.Length; i++) inv[i] = Shown(real[i], mats[i]);
             r.sharedMaterials = inv;
         }
+
+        private Material Shown(Material real, Material mat) => mat != null || real == null ? _invisible : real;
 
         private void Unhide(Renderer r)
         {
@@ -450,7 +506,7 @@ namespace Bliss.Features.Esp
             _noOcclusion.Clear();
             _players.Clear();
             _isWeapon.Clear();
-            _prev.Clear(); _prevMats.Clear(); _prevReal.Clear(); _draws.Clear();
+            _prev.Clear(); _prevMats.Clear(); _prevReal.Clear(); _prevClear.Clear(); _draws.Clear();
             foreach (var d in _copies)
             {
                 foreach (var m in d.Values) if (m != null) UnityEngine.Object.Destroy(m);

@@ -8,7 +8,7 @@ namespace Bliss.Core
 {
     using Paths = BepInEx.Paths;
 
-    [BepInPlugin(Guid, "Bliss", "1.0.0")]
+    [BepInPlugin(Guid, "Bliss", "1.0.1")]
     [BepInDependency(SptCore, BepInDependency.DependencyFlags.HardDependency)]
     [BepInDependency(SptSinglePlayer, BepInDependency.DependencyFlags.HardDependency)]
     [BepInDependency(FikaCore, BepInDependency.DependencyFlags.SoftDependency)]
