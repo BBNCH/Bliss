@@ -2,7 +2,7 @@
 
 SPT Rage "mod" consisting of some helpful tools that could potentially aid in some mod creation, cheat features, general features, features to aid players, and non-cheat visual QOL features.
 
-> **Single-player only.** Bliss runs only on SPT. It refuses to load without SPT, and it switches itself off if Fika (co-op) is installed. It is built for SPT's game version and cannot run on live Escape from Tarkov. The code is also explicitly made for zero anticheat SPT. Trying to adapt it for the live game will get you banned.
+> **Single-player only.** Bliss runs only on SPT. It refuses to load without SPT. It is built for SPT's game version and cannot run on live Escape from Tarkov. The code is also explicitly made for zero anticheat SPT. Trying to adapt it for the live game will get you banned.
 
 ## Requirements
 
@@ -74,7 +74,7 @@ The **Custom model** option under Fun swaps your character for a model of your o
 
 ## Troubleshooting
 
-- **Bliss doesn't open:** check `BepInEx/LogOutput.log` for lines starting with `Bliss`. It explains why Bliss stayed off (SPT missing, Fika installed, another game build).
+- **Bliss doesn't open:** check `BepInEx/LogOutput.log` for lines starting with `Bliss`. It explains why Bliss stayed off (SPT missing, another game build).
 - **A section says "unavailable":** something the feature uses wasn't found in your game version. The log has the details.
 - **Frame drops in big fights with bullet tracers on:** turn on **Limit tracers** under Visuals.
 - **Picture upside down with sky or filter effects on:** change **Flip screen effects** under Configuration from Auto to Always or Never.
