@@ -90,8 +90,6 @@ namespace Bliss.Game
             light.Baseline = set;
         }
 
-        // Lookup
-
         private static void Find()
         {
             IntPtr at = WeatherController.Instance is Il2CppObjectBase now ? now.Pointer : IntPtr.Zero;

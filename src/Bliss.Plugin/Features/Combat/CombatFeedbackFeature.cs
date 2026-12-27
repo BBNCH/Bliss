@@ -291,8 +291,6 @@ namespace Bliss.Features.Combat
             }
         }
 
-        // Drawing
-
         public override void Update()
         {
             if (!GameState.InRaid && (_feed.Count > 0 || _numbers.Count > 0)) { _feed.Clear(); _numbers.Clear(); }
@@ -410,8 +408,6 @@ namespace Bliss.Features.Combat
             string.IsNullOrEmpty(s) ? 0f : Mathf.Ceil(Text2D.Measure(s, size, weight).x);
 
         private static Color Fade(Color c, float a) { c.a *= a; return c; }
-
-        // Menu
 
         public override void DrawMenu(Ui ui)
         {

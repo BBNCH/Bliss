@@ -581,8 +581,6 @@ namespace Bliss.Features.Aim
             }
         }
 
-        // Frame
-
         public override void Update()
         {
             Hotkey.Toggle(_cfg.AntiAimKey, ref _cfg.AntiAim, "Anti-aim");
@@ -622,8 +620,6 @@ namespace Bliss.Features.Aim
             if (_cfg.BodyAimLethal) into.Add("lethal body aim");
             if (_antiAimOn) into.Add("anti-aim");
         }
-
-        // Menu
 
         public override void DrawMenu(Ui ui)
         {

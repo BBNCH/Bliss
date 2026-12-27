@@ -37,8 +37,6 @@ namespace Bliss.Features.General
         public override object Settings => _cfg;
         public override string MenuCard => "General";
 
-        // Setup
-
         public override void Init() => Hooks.Enable(new AfkPatch());
 
         private sealed class AfkPatch : ModulePatch
@@ -128,8 +126,6 @@ namespace Bliss.Features.General
             float h = s * 0.5f;
             Overlay2D.FilledRect(Rect.MinMaxRect(c.x - h, c.y - h, c.x + h, c.y + h), col);
         }
-
-        // Menu
 
         public override void DrawMenu(Ui ui)
         {

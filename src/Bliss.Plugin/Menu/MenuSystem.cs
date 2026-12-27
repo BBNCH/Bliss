@@ -157,8 +157,6 @@ namespace Bliss.Menu
             Cursor.lockState = CursorLockMode.None;
         }
 
-        // Drawing
-
         private static void Draw()
         {
             if (_cfg == null) return;
@@ -269,8 +267,6 @@ namespace Bliss.Menu
             _cfg.Slots[panel.Slot] = section;
             MarkDirty();
         }
-
-        // Layout
 
         private static void Layout()
         {
@@ -423,8 +419,6 @@ namespace Bliss.Menu
                 Overlay2D.Line(br + new Vector2(-5f, 0f), br + new Vector2(0f, 5f), g, 1.2f);
             }
         }
-
-        // Toast
 
         private static string _toast;
         private static bool _toastError;

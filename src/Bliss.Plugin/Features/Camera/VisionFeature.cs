@@ -110,8 +110,6 @@ namespace Bliss.Features.Cameras
             }
         }
 
-        // Frame
-
         public override void Update()
         {
             Hotkey.Toggle(_cfg.ThermalKey, ref _cfg.Thermal, "Thermal vision");
@@ -375,8 +373,6 @@ namespace Bliss.Features.Cameras
             }
             catch (Exception ex) { Log.ErrorOnce("vision.nightlight", ex); }
         }
-
-        // Menu
 
         public override void DrawMenu(Ui ui)
         {

@@ -67,8 +67,6 @@ namespace Bliss.Features.World
             return found;
         }
 
-        // Tracing
-
         private static readonly int[][] Lines =
         {
             new int[0], new[] { 3, 0 }, new[] { 0, 1 }, new[] { 3, 1 }, new[] { 1, 2 }, new[] { 3, 0, 1, 2 }, new[] { 0, 2 }, new[] { 3, 2 },

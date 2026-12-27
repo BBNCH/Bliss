@@ -45,8 +45,6 @@ namespace Bliss.Features.Loot
             Hooks.Enable(new StashDiscardPatch());
         }
 
-        // Patches
-
         private sealed class MagazinePatch : ModulePatch
         {
             protected override MethodBase GetTargetMethod() => AccessTools.DeclaredConstructor(typeof(CheckMagazineProcess),
@@ -88,7 +86,6 @@ namespace Bliss.Features.Loot
             }
         }
 
-        // Past the discard limit
         private sealed class DiscardLimitPatch : ModulePatch
         {
             protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(ItemManipulator), nameof(ItemManipulator.DestroyOverLimitAndChangeLimits));
@@ -127,7 +124,7 @@ namespace Bliss.Features.Loot
             }
         }
 
-        // Quick container opening
+        // Quick opening
 
         private IAnimator _body, _arms;
         private float _bodySpeed = 1f, _armsSpeed = 1f;
@@ -173,8 +170,6 @@ namespace Bliss.Features.Loot
             catch { }
             _body = null; _arms = null;
         }
-
-        // Menu
 
         public override void ListActive(List<string> into)
         {

@@ -22,7 +22,7 @@ namespace Bliss.Features.Cameras
         public override int MenuOrder => 60;
 
         private Camera _cam;
-        private bool _set;
+        private float _own, _mine;
 
         public override void ListActive(List<string> into)
         {
@@ -33,23 +33,21 @@ namespace Bliss.Features.Cameras
         public override void LateUpdate()
         {
             var cam = GameState.InRaid && !GameState.Panic ? GameCamera.Current : null;
-            if (cam != _cam)
-            {
-                if (_cam != null && _set) _cam.ResetAspect();
-                _cam = cam;
-                _set = false;
-            }
+            if (cam != _cam) { Back(); _cam = cam; }
             if (cam == null) return;
 
             float pct = Mathf.Clamp(_cfg.Stretch, -25f, 50f);
-            if (Mathf.Abs(pct) < 0.5f)
-            {
-                if (_set) { cam.ResetAspect(); _set = false; }
-                return;
-            }
+            if (Mathf.Abs(pct) < 0.5f) { Back(); return; }
+            float now = cam.aspect;
+            if (_own <= 0f || Mathf.Abs(now - _mine) > 0.001f) _own = now;
             float screen = (float)Screen.width / Mathf.Max(1, Screen.height);
-            cam.aspect = screen / (1f + pct / 100f);
-            _set = true;
+            cam.aspect = _mine = screen / (1f + pct / 100f);
+        }
+
+        private void Back()
+        {
+            if (_cam != null && _own > 0f) _cam.aspect = _own;
+            _own = 0f;
         }
 
         public override void DrawMenu(Ui ui)

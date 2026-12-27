@@ -191,7 +191,7 @@ namespace Bliss.Features.Fun.Models
                 finally { _visiting.Remove(name); }
             }
 
-            // Reading a system
+            // Reading
 
             private Sys Parse(JObject def, Spawn from)
             {
@@ -656,7 +656,7 @@ namespace Bliss.Features.Fun.Models
             }
         }
 
-        // Curves over life
+        // Curves
 
         private static void AlphaKeys(List<JObject> ops, float life, out float[] at, out float[] av)
         {
@@ -741,10 +741,22 @@ namespace Bliss.Features.Fun.Models
                 }
                 keys[i] = new Keyframe(t, Mathf.Max(0f, s));
             }
-            var curve = new AnimationCurve(keys);
-            for (int i = 0; i < keys.Length; i++) curve.SmoothTangents(i, 0f);
-            return curve;
+            return Smooth(keys);
         }
+
+        private static AnimationCurve Smooth(Keyframe[] keys)
+        {
+            int last = keys.Length - 1;
+            for (int i = 0; i <= last; i++)
+            {
+                float left = i > 0 ? Slope(keys[i - 1], keys[i]) : Slope(keys[0], keys[1]);
+                float right = i < last ? Slope(keys[i], keys[i + 1]) : left;
+                keys[i].m_InTangent = keys[i].m_OutTangent = (left + right) * 0.5f;
+            }
+            return new AnimationCurve(keys);
+        }
+
+        private static float Slope(Keyframe a, Keyframe b) => (b.m_Value - a.m_Value) / (b.m_Time - a.m_Time);
 
         private static AnimationCurve Damped(float a, float g, float c, float k, float life)
         {
@@ -754,9 +766,7 @@ namespace Bliss.Features.Fun.Models
                 float t = i / (keys.Length - 1f), e = Mathf.Exp(-k * life * t);
                 keys[i] = new Keyframe(t, a * e + g / k * (1f - e) + c);
             }
-            var curve = new AnimationCurve(keys);
-            for (int i = 0; i < keys.Length; i++) curve.SmoothTangents(i, 0f);
-            return curve;
+            return Smooth(keys);
         }
 
         private static AnimationCurve Flat(float v) => new AnimationCurve(new Keyframe(0f, v), new Keyframe(1f, v));

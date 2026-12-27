@@ -3,7 +3,7 @@ using UnityEditor;
 using UnityEngine;
 using UnityEngine.Rendering;
 
-// Builds bliss.bundle from Assets/Bliss
+// Builds bliss.bundle
 public static class BuildBliss
 {
     private const string GameVersion = "6000.5.7f1";

@@ -4,10 +4,10 @@ obj/
 *.user
 .vs/
 
-# Game Unity and BepInEx assemblies copied from your SPT install
+# Game files
 libs/
 
-# Unity generated folders
+# Unity folders
 unity/BlissAssets/Library/
 unity/BlissAssets/Temp/
 unity/BlissAssets/Logs/

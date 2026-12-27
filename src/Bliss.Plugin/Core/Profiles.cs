@@ -203,7 +203,6 @@ namespace Bliss.Core
             FeatureRegistry.NotifySettingsLoaded();
         }
 
-        // Moved settings
         private static readonly (string From, string To, string Key, string NewKey)[] Moves =
         {
             ("general", "fov", "OverrideFov", null), ("general", "fov", "FovKey", null), ("general", "fov", "Fov", null),
@@ -226,7 +225,7 @@ namespace Bliss.Core
             }
         }
 
-        // Old single aimbot bone
+        // Old bone setting
         private static void AimParts(JObject root)
         {
             if (!(root["aim"] is JObject aim)) return;

@@ -55,8 +55,6 @@ namespace Bliss.Features.Trajectories
         private static readonly Vector3 DefLowDir = new Vector3(0.001f, 0f, 1f).normalized;
         private static readonly Vector3 DefLowPos = new Vector3(0.062f, -0.125f, 0.298f);
 
-        // Setup
-
         public override void Init()
         {
             ShotTrails.Install();
@@ -73,7 +71,7 @@ namespace Bliss.Features.Trajectories
                 Learn(__instance, position, force, lowThrow);
         }
 
-        // Learning the release pose
+        // Release pose
 
         private static void Learn(Player.BaseGrenadeHandsController hc, Vector3 position, Vector3 force, bool lowThrow)
         {
@@ -421,8 +419,6 @@ namespace Bliss.Features.Trajectories
                 Overlay2D.FilledCircle(s, d.R, d.C);
             }
         }
-
-        // Menu
 
         public override void DrawMenu(Ui ui)
         {

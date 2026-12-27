@@ -152,7 +152,7 @@ namespace Bliss.Features.World
 
         private readonly Live[] _live = new Live[Specs.Length];
         private Shader _particleShader, _filterShader;
-        private bool _shadersMissing;
+        private bool _shadersMissing, _failed;
         private float _nextRoof;
         private bool _covered;
 
@@ -195,7 +195,7 @@ namespace Bliss.Features.World
                     if (!want) { Kill(i); continue; }
                     any = true;
                 }
-                if (!any || !Shaders()) return;
+                if (!any || _failed || !Engine.Particles || !Shaders()) return;
 
                 Vector3 eye = cam.transform.position;
                 if (Time.time >= _nextRoof)
@@ -230,6 +230,7 @@ namespace Bliss.Features.World
 
         private Live Create(Spec spec)
         {
+            _failed = true;
             var go = new GameObject("Bliss.Particles." + spec.Name);
             UnityEngine.Object.DontDestroyOnLoad(go);
             var ps = go.AddComponent<ParticleSystem>();
@@ -300,6 +301,7 @@ namespace Bliss.Features.World
             r.sortMode = ParticleSystemSortMode.None;
             r.maxParticleSize = 0.2f;
             LifeTint.Streams(r);
+            _failed = false;
             return new Live { Go = go, Ps = ps, Mat = mat, Life = life };
         }
 
@@ -400,20 +402,22 @@ namespace Bliss.Features.World
             cmd.ReleaseTemporaryRT(BloomB);
         }
 
-        // Menu
-
         public override void DrawMenu(Ui ui)
         {
             ui.Separator();
             ui.Label("Particles");
-            ParticleRows(ui, "Dust", _cfg.Dust, "Soft specks drifting in the air, indoors too");
-            ParticleRows(ui, "Fireflies", _cfg.Fireflies, "Glowing dots that wander (outdoors)");
-            ParticleRows(ui, "Ash", _cfg.Ash, "Ash falling from the sky (outdoors)");
-            ParticleRows(ui, "Embers", _cfg.Embers, "Glowing embers rising around you (outdoors)");
-            ParticleRows(ui, "Snow", _cfg.Snow, "Snow falling around you in any weather (outdoors)");
-            ParticleRows(ui, "Leaves", _cfg.Leaves, "Leaves tumbling down (outdoors)");
-            ParticleRows(ui, "Petals", _cfg.Petals, "Blossom petals drifting down (outdoors)");
-            ParticleRows(ui, "Sparkles", _cfg.Sparkles, "Tiny glints twinkling in the air");
+            if (!Engine.Particles) ui.Label(Engine.NoParticles);
+            using (ui.Disabled(!Engine.Particles))
+            {
+                ParticleRows(ui, "Dust", _cfg.Dust, "Soft specks drifting in the air, indoors too");
+                ParticleRows(ui, "Fireflies", _cfg.Fireflies, "Glowing dots that wander (outdoors)");
+                ParticleRows(ui, "Ash", _cfg.Ash, "Ash falling from the sky (outdoors)");
+                ParticleRows(ui, "Embers", _cfg.Embers, "Glowing embers rising around you (outdoors)");
+                ParticleRows(ui, "Snow", _cfg.Snow, "Snow falling around you in any weather (outdoors)");
+                ParticleRows(ui, "Leaves", _cfg.Leaves, "Leaves tumbling down (outdoors)");
+                ParticleRows(ui, "Petals", _cfg.Petals, "Blossom petals drifting down (outdoors)");
+                ParticleRows(ui, "Sparkles", _cfg.Sparkles, "Tiny glints twinkling in the air");
+            }
 
             ui.Separator();
             ui.Tip("Changes the game's picture");

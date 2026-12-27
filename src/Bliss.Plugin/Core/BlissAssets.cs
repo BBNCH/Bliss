@@ -20,7 +20,7 @@ namespace Bliss.Core
                 return;
             }
 
-            Bundle = AssetBundle.LoadFromFile(path);
+            Bundle = AssetBundle.LoadFromFileAsync(path)?.assetBundle;
             if (Bundle == null) Log.Error($"{BundleName} failed to load. Was it built with Unity 6000.5.7f1?");
         }
 

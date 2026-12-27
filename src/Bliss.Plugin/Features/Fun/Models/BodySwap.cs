@@ -81,7 +81,7 @@ namespace Bliss.Features.Fun.Models
         private void Put(SkinnedMeshRenderer smr, BodyFit.Part part)
         {
             if (!_orig.ContainsKey(smr))
-                _orig[smr] = new Original { Mesh = smr.sharedMesh, Bones = smr.bones, Root = smr.rootBone, Materials = smr.sharedMaterials, Bounds = smr.localBounds };
+                _orig[smr] = new Original { Mesh = smr.sharedMesh, Bones = smr.bones, Root = smr.rootBone, Materials = smr.sharedMaterials, Bounds = Engine.Box(smr) };
             smr.sharedMesh = part.Mesh;
             smr.bones = part.Bones;
             if (part.Root != null) { smr.rootBone = part.Root; smr.localBounds = part.Bounds; }

@@ -117,8 +117,6 @@ namespace Bliss.Features.World
             Moved(_cfg.SkyBrightness) || Moved(_cfg.SkyContrast) || Moved(_cfg.Stars) ||
             Moved(_cfg.MoonSize) || Moved(_cfg.MoonBrightness) || Moved(_cfg.MoonHalo);
 
-        // Setup
-
         public override void Init() => Hooks.Enable(new FogPatch());
 
         public override void OnSettingsLoaded()
@@ -141,8 +139,6 @@ namespace Bliss.Features.World
             }
             MenuSystem.MarkDirty();
         }
-
-        // Frame
 
         private object _world;
 
@@ -298,7 +294,7 @@ namespace Bliss.Features.World
             catch (Exception ex) { Log.ErrorOnce("atmosphere.weather", ex); }
         }
 
-        // Sky colors and sliders
+        // Sky colors
 
         private PbrSky _painted;
         private int _paintSig;
@@ -426,9 +422,7 @@ namespace Bliss.Features.World
         {
             GradientColorKey[] keys = src.colorKeys;
             for (int i = 0; i < keys.Length; i++) keys[i].color = Toned(keys[i].color, t, lift);
-            var g = new Gradient { mode = src.mode };
-            g.SetKeys(keys, src.alphaKeys);
-            return g;
+            return new Gradient { mode = src.mode, colorKeys = keys, alphaKeys = src.alphaKeys };
         }
 
         private static int Mix(int h, Tint t)
@@ -483,7 +477,7 @@ namespace Bliss.Features.World
             }
         }
 
-        // Sky glow and fog
+        // Sky glow
 
         private Shader _skyFogShader;
         private bool _skyFogMissing;
@@ -840,8 +834,6 @@ namespace Bliss.Features.World
                 }
             }
         }
-
-        // Menu
 
         public override void DrawMenu(Ui ui)
         {

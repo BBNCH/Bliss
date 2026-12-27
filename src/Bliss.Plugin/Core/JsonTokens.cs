@@ -39,8 +39,6 @@ namespace Bliss.Core
             return sb.ToString();
         }
 
-        // Reading
-
         public static JToken Parse(string text)
         {
             using var doc = JsonDocument.Parse(text, new JsonDocumentOptions
@@ -72,8 +70,6 @@ namespace Bliss.Core
             }
         }
 
-        // Conversions
-
         private static T Get<T>(JToken t) => t == null ? throw new ArgumentNullException(nameof(t)) : Json.To<T>(t);
         private static bool Nothing(JToken t) => t == null || t.Type == JTokenType.Null;
 
@@ -93,8 +89,6 @@ namespace Bliss.Core
         public static implicit operator JToken(double v) => new JValue(v);
         public static implicit operator JToken(bool v) => new JValue(v);
         public static implicit operator JToken(string v) => new JValue(v);
-
-        // Writing
 
         internal static void Line(StringBuilder sb, int depth) => sb.Append(Environment.NewLine).Append(' ', depth * 2);
 

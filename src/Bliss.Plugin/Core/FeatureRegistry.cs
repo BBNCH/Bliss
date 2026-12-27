@@ -96,8 +96,6 @@ namespace Bliss.Core
             Current = was;
         }
 
-        // Menu cards
-
         internal static IEnumerable<string> MenuCards =>
             _entries.Where(e => e.Feature.MenuCard != null).Select(e => e.Feature.MenuCard).Distinct();
 

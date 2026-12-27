@@ -47,8 +47,6 @@ namespace Bliss.Core
             return close;
         }
 
-        // Writing
-
         public static JObject From(object settings) => (JObject)Token(settings);
 
         private static JToken Token(object v)
@@ -81,8 +79,6 @@ namespace Bliss.Core
             bool number = name.Length > 0 && (char.IsDigit(name[0]) || name[0] == '-');
             return number ? new JValue(Convert.ToInt64(e, CultureInfo.InvariantCulture)) : new JValue(name);
         }
-
-        // Reading
 
         public static T To<T>(JToken t) => (T)Read(t, typeof(T), "");
 

@@ -29,7 +29,7 @@ namespace Bliss.Features.Fun
 
         private static bool Allowed => GameState.InRaid && GameState.CombatAllowed;
 
-        // Catalog and search
+        // Catalog
 
         private struct Entry { public string Name; public string Lower; public string Id; }
         private static List<Entry> _catalog;
@@ -77,8 +77,6 @@ namespace Bliss.Features.Fun
             _pick = 0;
             if (hits.Count == 0) MenuSystem.Toast("No items match \"" + _query.Trim() + "\"");
         }
-
-        // Spawning
 
         private async void Spawn()
         {
@@ -162,8 +160,6 @@ namespace Bliss.Features.Fun
             catch (Exception ex) { Log.ErrorOnce("fun.pickup", ex); return false; }
         }
 
-        // Airdrop
-
         private static void Airdrop()
         {
             if (!Allowed) { MenuSystem.Toast("Not in a raid (or other players present)"); return; }
@@ -178,8 +174,6 @@ namespace Bliss.Features.Fun
             }
             catch (Exception ex) { Log.ErrorOnce("fun.airdrop", ex); MenuSystem.Toast("Airdrop failed (see log)"); }
         }
-
-        // Menu
 
         public override void DrawMenu(Ui ui)
         {

@@ -163,8 +163,6 @@ namespace Bliss.Features.Fun.Models
             HandPoint[side] = hand.InverseTransformPoint(centre);
         }
 
-        // Model nodes
-
         private void Nodes()
         {
             var g = _a.Data.Nodes;
@@ -192,8 +190,6 @@ namespace Bliss.Features.Fun.Models
         private Vector3 E(Transform t) => _bind[t].GetColumn(3);
         private bool HasE(Transform t) => t != null && _bind.ContainsKey(t);
         private Transform EB(int index) => index >= 0 && HasE(_eBones[index]) ? _eBones[index] : null;
-
-        // Fit
 
         private void Fit(BoneChoice mc, BoneChoice ec, Func<int, Transform> ET)
         {

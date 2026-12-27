@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Bliss.Core;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using UnityEngine;
 
@@ -26,8 +27,8 @@ namespace Bliss.Features.Trajectories
             if (rb != null)
             {
                 b.Mass = Mathf.Max(0.01f, rb.mass);
-                b.Drag = rb.linearDamping;
-                b.AngularDrag = rb.angularDamping;
+                b.Drag = Engine.Drag(rb);
+                b.AngularDrag = Engine.SpinDrag(rb);
                 b.FromGame = true;
             }
             Collider col = null;
@@ -52,14 +53,7 @@ namespace Bliss.Features.Trajectories
                         break;
                 }
                 b.Radius = Mathf.Clamp(b.Radius, 0.01f, 0.15f);
-                var m = col.sharedMaterial;
-                if (m != null)
-                {
-                    b.Bounciness = m.bounciness;
-                    b.Friction = m.dynamicFriction;
-                    b.BounceCombine = m.bounceCombine;
-                    b.FrictionCombine = m.frictionCombine;
-                }
+                (b.Bounciness, b.Friction, b.BounceCombine, b.FrictionCombine) = Engine.Surface(col.sharedMaterial);
             }
             return b;
         }
@@ -109,7 +103,7 @@ namespace Bliss.Features.Trajectories
             float dt = Mathf.Clamp(Time.fixedDeltaTime, 0.005f, 0.05f);
             int steps = Mathf.Min(2000, Mathf.CeilToInt(maxTime / dt));
             Vector3 g = Physics.gravity;
-            float bounceThreshold = Physics.bounceThreshold;
+            const float bounceThreshold = Engine.BounceThreshold;
             float t = 0f;
             int still = 0;
             r.Path.Add(pos);
@@ -205,10 +199,7 @@ namespace Bliss.Features.Trajectories
 
         private static void Combine(GrenadeBody b, PhysicsMaterial other, out float bounce, out float friction)
         {
-            float ob = 0f, of = 0.6f;
-            var obm = PhysicsMaterialCombine.Average;
-            var ofm = PhysicsMaterialCombine.Average;
-            if (other != null) { ob = other.bounciness; of = other.dynamicFriction; obm = other.bounceCombine; ofm = other.frictionCombine; }
+            var (ob, of, obm, ofm) = Engine.Surface(other);
             bounce = Mathf.Clamp01(Mix(b.Bounciness, ob, Pick(b.BounceCombine, obm)));
             friction = Mathf.Max(0f, Mix(b.Friction, of, Pick(b.FrictionCombine, ofm)));
         }

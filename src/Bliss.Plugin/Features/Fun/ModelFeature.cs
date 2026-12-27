@@ -49,7 +49,6 @@ namespace Bliss.Features.Fun
         private string _failedPath;
         private string _status = "";
 
-        // Your own body renderers
         private readonly BodySwap _swap = new BodySwap();
         private BodyFit _fit;
         private bool _swung;
@@ -67,7 +66,6 @@ namespace Bliss.Features.Fun
         private float _nextScan;
         private GameObject _handsWas;
 
-        // Package effects
         private ModelPack _pack;
         private EffectTextures _fxTextures;
         private List<ModelPack.Effect> _handList = new List<ModelPack.Effect>(), _feetList = new List<ModelPack.Effect>();
@@ -321,6 +319,7 @@ namespace Bliss.Features.Fun
 
         private EffectInstance Spawn(ModelPack.Effect fx)
         {
+            if (!Engine.Particles) { _fxFailed.Add(fx.Id); _status = "Effects aren't available on this SPT install"; return null; }
             if (_fxTextures == null) _fxTextures = new EffectTextures(Path.Combine(_pack.EffectsDir, "textures"));
             var made = EffectBuilder.Build(_pack, fx, _fxTextures);
             if (made == null) { _fxFailed.Add(fx.Id); _status = "Couldn't build the effect " + fx.Label; }

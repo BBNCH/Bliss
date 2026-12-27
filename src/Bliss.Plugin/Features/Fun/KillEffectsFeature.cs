@@ -161,7 +161,7 @@ namespace Bliss.Features.Fun
         private static bool Ensure()
         {
             if (_burst != null && _ring != null && _spirit != null) return true;
-            if (_failed) return false;
+            if (_failed || !Engine.Particles) return false;
             var shader = BlissAssets.Get<Shader>("blissparticle");
             if (shader == null) { _failed = true; Log.Warn("Kill effects: particle shader missing"); return false; }
             if (_mat == null)
@@ -172,9 +172,11 @@ namespace Bliss.Features.Fun
                 _mat.SetFloat("_Soft", 2.2f);
                 LifeTint.Use(_mat, LifeTint.Bake(LifeTint.Alpha(1f, 0.85f, 0f)));
             }
+            _failed = true;
             if (_burst == null) _burst = Make("Burst", gravity: 1.2f, drag: 0.6f, collide: true, noise: 0f);
             if (_ring == null) _ring = Make("Ring", gravity: 0f, drag: 3.5f, collide: false, noise: 0f);
             if (_spirit == null) _spirit = Make("Spirit", gravity: -0.05f, drag: 0.3f, collide: false, noise: 0.6f);
+            _failed = false;
             return true;
         }
 
@@ -253,6 +255,7 @@ namespace Bliss.Features.Fun
             ui.Toggle("Effects on every death", ref _cfg.EveryDeath);
             ui.Tip("Burst: sparks\nRing: a spreading ring\nSpirit: lights drifting up\nGhost: their last pose as loose dust\nHollow ghost: only the outline of their last pose");
             ui.MultiSelect("Looks", ref _cfg.Looks, LookNames);
+            if (!Engine.Particles) ui.Label("Only the ghosts work on this SPT install");
             ui.Tip("Use the menu's accent color");
             ui.Toggle("Menu color", ref _cfg.MenuColor);
             if (!_cfg.MenuColor) ui.ColorPicker("Effect color", ref _cfg.Color);

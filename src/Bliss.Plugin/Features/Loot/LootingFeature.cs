@@ -38,8 +38,6 @@ namespace Bliss.Features.Loot
 
         private static bool Allowed => GameState.CombatAllowed;
 
-        // Setup
-
         public override void Init()
         {
             Hooks.Enable(new SearchPatch());
@@ -51,7 +49,7 @@ namespace Bliss.Features.Loot
             Hooks.Enable(new BlurPatch());
         }
 
-        // Instant search and examine
+        // Instant search
 
         private sealed class SearchPatch : ModulePatch
         {
@@ -227,8 +225,6 @@ namespace Bliss.Features.Loot
             catch (Exception ex) { Log.ErrorOnce("looting.reach", ex); }
         }
 
-        // Frame
-
         public override void Update()
         {
             Hotkey.Toggle(_cfg.ReachKey, ref _cfg.LongReach, "Long reach");
@@ -246,8 +242,6 @@ namespace Bliss.Features.Loot
             if (_cfg.NoInventoryBlur) into.Add("no inventory blur");
             if (_cfg.SilentLoot) into.Add("silent loot");
         }
-
-        // Menu
 
         public override void DrawMenu(Ui ui)
         {

@@ -55,7 +55,6 @@ namespace Bliss.Render
 
                 asset.name = Files[i];
                 asset.material.shader = raster ? bitmap : sdf;
-                // Keep from unloading
                 asset.hideFlags = HideFlags.DontUnloadUnusedAsset;
                 asset.material.hideFlags = HideFlags.DontUnloadUnusedAsset;
                 if (asset.atlasTextures != null)

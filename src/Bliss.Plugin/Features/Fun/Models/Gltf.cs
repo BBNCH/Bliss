@@ -148,7 +148,6 @@ namespace Bliss.Features.Fun.Models
                 return File.ReadAllBytes(System.IO.Path.Combine(_dir, Uri.UnescapeDataString(uri)));
             }
 
-            // No compression
             private static readonly string[] Unreadable =
             {
                 "KHR_draco_mesh_compression", "EXT_meshopt_compression", "KHR_meshopt_compression", "KHR_texture_basisu", "EXT_texture_webp", "EXT_texture_avif",

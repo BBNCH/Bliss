@@ -135,8 +135,6 @@ namespace Bliss.Features.Esp
             finally { _registering = false; }
         }
 
-        // Frame
-
         public override void LateUpdate()
         {
             if (Hotkey.Down(_cfg.ToggleKey)) { _cfg.Master = !_cfg.Master; MenuSystem.MarkDirty(); }
@@ -377,7 +375,7 @@ namespace Bliss.Features.Esp
 
                 if (t.Group == 0 && colored && _invisible != null) { Hide(r, real, mats); t.Hidden.Add(r); }
 
-                if (t.Group != 0 && r.allowOcclusionWhenDynamic) { r.allowOcclusionWhenDynamic = false; _noOcclusion.Add(r); }
+                if (t.Group != 0 && Engine.Occluded(r)) { r.allowOcclusionWhenDynamic = false; _noOcclusion.Add(r); }
             }
 
             foreach (var r in _wasHidden) if (!t.Hidden.Contains(r)) Unhide(r);
@@ -634,8 +632,6 @@ namespace Bliss.Features.Esp
             d.a = a;
             return d;
         }
-
-        // Menu
 
         private static readonly string[] StyleNames = { "Hologram", "Glossy", "Phantom", "Solid" };
         private const string StyleTip =

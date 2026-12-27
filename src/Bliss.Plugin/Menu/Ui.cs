@@ -11,7 +11,6 @@ namespace Bliss.Menu
     {
         private enum PopupKind { None, Single, Multi, Color }
 
-        // Frame and card state
         private MenuTheme T => MenuSystem.Theme;
         private string _card;
         private float _x, _w, _y, _startY;
@@ -29,7 +28,7 @@ namespace Bliss.Menu
         private bool _overPopup;
         private int _frame = -1;
 
-        // Widget state
+        // Widgets
         private int _activeId;
         private int _captureId;
         private int _captureDoneId; private KeyCode _captureKey;
@@ -59,8 +58,6 @@ namespace Bliss.Menu
         internal bool Pressed => _press && !_pressUsed;
         internal bool Held => _held;
         internal void UsePress() => _pressUsed = true;
-
-        // Frame
 
         internal void BeginFrame()
         {
@@ -266,7 +263,7 @@ namespace Bliss.Menu
         private float LabelWidth(string text) =>
             Width(text, Metrics.FontSize, Weight.Regular) + (_rowWarn ? 18f : 0f);
 
-        // Fitting long values
+        // Long values
 
         private readonly Dictionary<(string, int), string> _fitted = new Dictionary<(string, int), string>();
 
@@ -293,8 +290,6 @@ namespace Bliss.Menu
             return result;
         }
 
-        // Scopes
-
         public DisabledScope Disabled(bool disabled) => new DisabledScope(this, disabled);
 
         public readonly struct DisabledScope : IDisposable
@@ -303,8 +298,6 @@ namespace Bliss.Menu
             internal DisabledScope(Ui ui, bool on) { _ui = ui; _on = on; if (on) ui._disabled++; }
             public void Dispose() { if (_on) _ui._disabled--; }
         }
-
-        // Filtering
 
         internal string Filter;
         internal bool KeysOnly;
@@ -1109,8 +1102,6 @@ namespace Bliss.Menu
                     _hexBuffer += char.ToUpperInvariant(ch);
             }
         }
-
-        // Key names
 
         public static string KeyName(KeyCode key, bool capturing = false)
         {

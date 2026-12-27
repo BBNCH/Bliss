@@ -131,8 +131,6 @@ namespace Bliss.Features.Fun
             return false;
         }
 
-        // Copy
-
         private void Build(Player who, bool dust, bool shell, Color tint, float amount)
         {
             float foot = who.Position.y, tall = Mathf.Max(0.4f, who.PlayerBones.Head.position.y + 0.2f - foot);
@@ -178,9 +176,7 @@ namespace Bliss.Features.Fun
                 s.sharedMesh = mesh;
                 s.bones = Freeze(skin.bones);
                 if (skin.rootBone != null) s.rootBone = Freeze(skin.rootBone);
-                s.localBounds = skin.localBounds;
-                s.quality = skin.quality;
-                s.skinnedMotionVectors = false;
+                s.localBounds = Bridge.Box(skin);
                 to = s;
             }
             else
@@ -282,8 +278,6 @@ namespace Bliss.Features.Fun
                 if (p.R != null && p.R.isVisible)
                     for (int i = 0; i < p.Subs; i++) cmd.DrawRenderer(p.R, m, i, 0);
         }
-
-        // Life
 
         public static void Tick()
         {

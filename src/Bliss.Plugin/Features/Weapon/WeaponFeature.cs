@@ -42,8 +42,6 @@ namespace Bliss.Features.Weapons
 
         private static readonly Il2CppSystem.Func<bool> NoOffset = new Func<bool>(() => true);
 
-        // Setup
-
         public override void Init()
         {
             Hooks.Enable(new SpreadPatch());
@@ -506,8 +504,6 @@ namespace Bliss.Features.Weapons
             catch (Exception ex) { Log.ErrorOnce("weapon.aim.update", ex); }
         }
 
-        // Frame
-
         public override void Update()
         {
             Hotkey.Toggle(_cfg.NoSpreadKey, ref _cfg.NoSpread, "No spread");
@@ -532,8 +528,6 @@ namespace Bliss.Features.Weapons
             if (_cfg.InstantHit) into.Add("instant hit");
             if (_cfg.NoDropOff) into.Add("no drop off");
         }
-
-        // Menu
 
         public override void DrawMenu(Ui ui)
         {

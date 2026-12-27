@@ -10,7 +10,7 @@ namespace Bliss.Features.Trajectories
         private const float MaxBeyond = 0.6f;
         private const float OnBore = 0.035f;
 
-        private sealed class Gun { public float Until; public readonly List<MeshRenderer> Parts = new List<MeshRenderer>(48); }
+        private sealed class Gun { public float Until; public readonly List<(MeshRenderer, Bounds)> Parts = new List<(MeshRenderer, Bounds)>(48); }
         private static readonly Dictionary<Transform, Gun> _guns = new Dictionary<Transform, Gun>();
         private static readonly List<MeshRenderer> _scan = new List<MeshRenderer>(64);
 
@@ -19,10 +19,9 @@ namespace Bliss.Features.Trajectories
             if (weapon == null || dir == Vector3.zero) return 0f;
             var gun = Parts(weapon);
             float best = 0f;
-            foreach (var r in gun.Parts)
+            foreach (var (r, b) in gun.Parts)
             {
                 if (r == null || !r.enabled || !r.gameObject.activeInHierarchy || r.shadowCastingMode == ShadowCastingMode.ShadowsOnly) continue;
-                Bounds b = r.localBounds;
                 Matrix4x4 m = r.localToWorldMatrix;
 
                 Vector3 c = m.MultiplyPoint3x4(b.center) - fireport;
@@ -63,7 +62,7 @@ namespace Bliss.Features.Trajectories
                     n.IndexOf("beam", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
                     n.IndexOf("fume", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
                     n.IndexOf("smoke", System.StringComparison.OrdinalIgnoreCase) >= 0) continue;
-                g.Parts.Add(r);
+                if (Bridge.Box(r, out Bounds box)) g.Parts.Add((r, box));
             }
             return g;
         }

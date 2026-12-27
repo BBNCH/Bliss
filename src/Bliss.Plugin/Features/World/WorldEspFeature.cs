@@ -100,8 +100,6 @@ namespace Bliss.Features.World
         private readonly Tag _outTag = new Tag(), _sniperOutTag = new Tag();
         private bool _zonesFound;
 
-        // Finding things
-
         public override void Update()
         {
             Hotkey.Toggle(_cfg.ClaymoreKey, ref _cfg.Claymores, "Claymores");
@@ -442,8 +440,6 @@ namespace Bliss.Features.World
             var font = Fonts.For(TextScope.Exfils, Weight.SemiBold);
             Text2D.Draw(tag.Text(name, distance >= 0f ? distance : Vector3.Distance(at, me)), s, font == Weight.Pixel ? Fonts.PixelSize : 11f, color, TextAlignmentOptions.Center, font);
         }
-
-        // Menu
 
         public override void DrawMenu(Ui ui)
         {

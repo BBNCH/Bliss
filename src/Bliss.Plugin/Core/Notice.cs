@@ -16,7 +16,6 @@ namespace Bliss.Core
             {
                 const float w = 490f, h = 170f;
                 float x = (Screen.width - w) / 2f, y = 40f;
-                GUI.depth = -1000;
                 GUI.Box(new Rect(x, y, w, h), "");
                 GUI.Box(new Rect(x, y, w, h), "");
                 var style = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.UpperCenter, fontSize = 15, wordWrap = true };

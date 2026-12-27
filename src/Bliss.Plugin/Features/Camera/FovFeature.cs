@@ -204,8 +204,6 @@ namespace Bliss.Features.Cameras
             }
         }
 
-        // Menu
-
         public override void DrawMenu(Ui ui)
         {
             ui.Separator();

@@ -48,8 +48,6 @@ namespace Bliss.Features.Quests
             if (_cfg.Panel) into.Add("objectives");
         }
 
-        // Model
-
         private sealed class Objective
         {
             public string Text;
@@ -367,8 +365,6 @@ namespace Bliss.Features.Quests
             catch (Exception ex) { Log.ErrorOnce("quests.items", ex); }
         }
 
-        // Drawing
-
         public override void Draw2D()
         {
             if (!GameState.InRaid) return;
@@ -497,8 +493,6 @@ namespace Bliss.Features.Quests
 
         private static string Short(string s, int max) =>
             string.IsNullOrEmpty(s) || s.Length <= max ? s : s.Substring(0, max - 3).TrimEnd() + "...";
-
-        // Menu
 
         public override void DrawMenu(Ui ui)
         {

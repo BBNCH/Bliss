@@ -106,8 +106,6 @@ namespace Bliss.Features.Aim
 
         private bool AnyAim => _cfg.Aimbot != Mode.Off || _cfg.SilentAim;
 
-        // Setup
-
         public override void Init()
         {
             Ballistics.Install();
@@ -115,8 +113,6 @@ namespace Bliss.Features.Aim
             Hooks.Enable(new ShotPatch());
             Hooks.Enable(new OwnBodyPatch());
         }
-
-        // Frame
 
         private bool Allowed =>
             GameState.InRaid && GameState.CombatAllowed && !MenuSystem.IsOpen && !Cameras.FreeCamFeature.Active;
@@ -173,7 +169,7 @@ namespace Bliss.Features.Aim
             if (p == null) _haveAimPoint = false;
         }
 
-        // Target selection
+        // Target
 
         private static readonly Bone[] NearestBones = { Bone.Head, Bone.Neck, Bone.Spine3, Bone.Spine1, Bone.Pelvis };
         private static readonly Bone[] LimbBones =
@@ -879,8 +875,6 @@ namespace Bliss.Features.Aim
             return RageFeature.MovedByPose(muzzle);
         }
 
-        // Drawing
-
         public override void Draw2D()
         {
             FovRadiusPx = 0f;
@@ -898,8 +892,6 @@ namespace Bliss.Features.Aim
             if (_cfg.TargetLine && Target != null && _haveAimPoint && GameCamera.WorldToScreen(_aim.Point, out var sp))
                 Overlay2D.Line(Overlay2D.Center, sp, _cfg.TargetLineColor, 1.2f, false);
         }
-
-        // Menu
 
         private static readonly string[] KindNames = { "PMCs", "Scavs", "Bosses", "Raiders", "Cultists", "Players" };
         private static readonly string[] ModeNames = { "Off", "Hold", "Toggle", "Always" };

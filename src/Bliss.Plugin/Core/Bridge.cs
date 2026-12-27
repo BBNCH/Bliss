@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using Il2CppInterop.Runtime.InteropTypes;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using UnityEngine;
+using UnityEngine.Bindings;
 using UnityEngine.Rendering;
 using U = UnityEngine;
 
@@ -44,14 +45,46 @@ namespace Bliss.Core
 
         public static Matrix4x4[] FromGame(this Il2CppStructArray<U.Matrix4x4> a) => MemoryMarshal.Cast<U.Matrix4x4, Matrix4x4>(a.AsSpan()).ToArray();
 
-        public static void Pixels<T>(this Texture2DArray t, T[] data, int slice) where T : unmanaged
+        public static bool Box(Renderer r, out Bounds box)
         {
-            fixed (T* p = data) t.SetPixelDataImpl((IntPtr)p, 0, slice, sizeof(T), data.Length, 0);
+            var mesh = r.GetComponent<MeshFilter>()?.sharedMesh;
+            box = mesh != null ? mesh.bounds : default;
+            return mesh != null;
         }
+
+        public static Bounds Box(SkinnedMeshRenderer r)
+        {
+            var root = r.rootBone;
+            Matrix4x4 m = (root != null ? root : r.transform).worldToLocalMatrix;
+            Bounds world = r.bounds;
+            Vector3 e = world.extents;
+            var half = new Vector3(
+                Mathf.Abs(m.m00) * e.x + Mathf.Abs(m.m01) * e.y + Mathf.Abs(m.m02) * e.z,
+                Mathf.Abs(m.m10) * e.x + Mathf.Abs(m.m11) * e.y + Mathf.Abs(m.m12) * e.z,
+                Mathf.Abs(m.m20) * e.x + Mathf.Abs(m.m21) * e.y + Mathf.Abs(m.m22) * e.z);
+            return new Bounds(m.MultiplyPoint3x4(world.center), half * 2f);
+        }
+
+        private static IntPtr Native(U.Object o)
+        {
+            IntPtr p = o.m_CachedPtr;
+            if (p == IntPtr.Zero) throw new ObjectDisposedException(o.GetType().Name);
+            return p;
+        }
+
+        // Keep this order
+        private struct Raw { public void* Begin; public int Length; }
+
+        public static void Pixels<T>(this Texture2D t, T[] data) where T : unmanaged =>
+            data.AsSpan().CopyTo(new Span<T>((void*)t.GetWritableImageData(0), data.Length));
 
         private static void Channel<T>(Mesh m, VertexAttribute channel, VertexAttributeFormat format, int size, ReadOnlySpan<T> data) where T : unmanaged
         {
-            fixed (T* p = data) m.SetSizedNativeArrayForChannel(channel, format, size, (IntPtr)p, data.Length, 0, data.Length, MeshUpdateFlags.Default);
+            fixed (T* p = data)
+            {
+                var raw = new Raw { Begin = p, Length = data.Length * sizeof(T) };
+                Mesh.SetArrayForChannelImpl_Injected(Native(m), channel, format, size, ref *(ManagedSpanWrapper*)&raw, data.Length, 0, data.Length, MeshUpdateFlags.Default);
+            }
         }
 
         public static void Vertices(this Mesh m, ReadOnlySpan<Vector3> v) => Channel(m, VertexAttribute.Position, VertexAttributeFormat.Float32, 3, v);
@@ -65,7 +98,11 @@ namespace Bliss.Core
 
         public static void Triangles(this Mesh m, ReadOnlySpan<int> i, int submesh = 0, bool bounds = false)
         {
-            fixed (int* p = i) m.SetIndicesNativeArrayImpl(submesh, MeshTopology.Triangles, IndexFormat.UInt32, (IntPtr)p, 0, i.Length, bounds, 0, 0);
+            fixed (int* p = i)
+            {
+                var raw = new Raw { Begin = p, Length = i.Length * sizeof(int) };
+                Mesh.SetIndicesImpl_Injected(Native(m), submesh, MeshTopology.Triangles, IndexFormat.UInt32, ref *(ManagedSpanWrapper*)&raw, 0, i.Length, bounds, 0, 0);
+            }
         }
 
         public static void Triangles(this Mesh m, List<int> i) => m.Triangles(CollectionsMarshal.AsSpan(i));

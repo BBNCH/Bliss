@@ -80,7 +80,7 @@ namespace Bliss.Render
             if (Pts.Count > _latePts) Pts.RemoveRange(_latePts, Pts.Count - _latePts);
         }
 
-        // Drawing API
+        // Drawing
 
         public static void Line(Vector3 a, Vector3 b, Color32 color, float widthPx = 1.2f, float hiddenAlpha = 1f)
         {
@@ -244,7 +244,7 @@ namespace Bliss.Render
             _stroke.Clear();
         }
 
-        // Smoothing and scope lens
+        // Smoothing
 
         private static readonly List<Vector2> _smooth = new List<Vector2>(512);
         private static readonly List<Vector2> _piece = new List<Vector2>(256);

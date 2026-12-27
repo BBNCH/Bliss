@@ -51,16 +51,12 @@ namespace Bliss.Features.World
             if (_cfg.Stationary) into.Add("unmount stationary");
         }
 
-        // Setup
-
         public override void Init()
         {
             Hooks.Enable(new MountPatch());
             Hooks.Enable(new CarryPatch());
             Hooks.Enable(new LeavePatch());
         }
-
-        // Frame
 
         private GameWorld _world;
 
@@ -351,8 +347,6 @@ namespace Bliss.Features.World
             _cfg.NoRain = _cfg.NoFog = _cfg.ClearSky = false;
             return any;
         }
-
-        // Menu
 
         public override void DrawMenu(Ui ui)
         {

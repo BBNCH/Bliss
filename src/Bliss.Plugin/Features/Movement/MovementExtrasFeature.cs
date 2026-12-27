@@ -335,8 +335,6 @@ namespace Bliss.Features.Movement
             }
         }
 
-        // Frame
-
         public override void Update()
         {
             if (_cfg.AirStuckMode == StuckMode.Toggle && Hotkey.Down(_cfg.AirStuckKey))

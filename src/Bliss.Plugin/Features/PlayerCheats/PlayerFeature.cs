@@ -119,8 +119,6 @@ namespace Bliss.Features.PlayerCheats
             }
         }
 
-        // Frame
-
         private float _nextHeal;
 
         public override void Update()

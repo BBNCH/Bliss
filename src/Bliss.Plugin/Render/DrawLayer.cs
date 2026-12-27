@@ -42,7 +42,11 @@ namespace Bliss.Render
         internal static void EndAll()
         {
             SetOwner("");
-            foreach (var l in _all) l.End();
+            foreach (var l in _all)
+            {
+                try { l.End(); }
+                catch (System.Exception ex) { Log.ErrorOnce("overlay.layer", ex); }
+            }
             Current = Default;
             ReportBad();
         }
@@ -365,8 +369,6 @@ namespace Bliss.Render
             }
             return c;
         }
-
-        // Images
 
         internal void AddImage(Texture texture, Vector2 a, Vector2 b, Vector2 c, Vector2 d, Color32 color)
         {

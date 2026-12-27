@@ -36,7 +36,7 @@ namespace Bliss
             return m;
         }
 
-        // Unlike Math.Clamp never throws
+        // Never throws
         public static float Clamp(float v, float min, float max) => v < min ? min : v > max ? max : v;
         public static int Clamp(int v, int min, int max) => v < min ? min : v > max ? max : v;
         public static float Clamp01(float v) => v < 0f ? 0f : v > 1f ? 1f : v;

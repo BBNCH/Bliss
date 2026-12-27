@@ -117,8 +117,6 @@ namespace Bliss.Render
             _drawn = false;
         }
 
-        // Recording
-
         private static void Record(Camera cam)
         {
             if (cam == null) return;

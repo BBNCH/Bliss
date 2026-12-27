@@ -107,8 +107,6 @@ namespace Bliss.Features.Esp
             MenuSystem.MarkDirty();
         }
 
-        // Frame
-
         public override void Update()
         {
             if (Hotkey.Down(_cfg.ToggleKey)) { _cfg.Enabled = !_cfg.Enabled; MenuSystem.MarkDirty(); }
@@ -356,8 +354,6 @@ namespace Bliss.Features.Esp
             Overlay2D.FilledRect(new Rect(box.x - 3f, box.y, 2f, Mathf.Max(1f, box.height * f)), fill);
         }
 
-        // Labels
-
         private sealed class Labels
         {
             public int Version = -1, Flags = -1;
@@ -425,8 +421,6 @@ namespace Bliss.Features.Esp
                 Text2D.Draw(l.Weapon, new Vector2(cx, box.y - 2f), size, _cfg.WeaponColor, TextAlignmentOptions.Top, font);
         }
 
-        // Off screen arrows
-
         private void DrawArrow(PlayerState s, Camera cam)
         {
             Vector3 d = s.BonePos(Bone.Spine3) - cam.transform.position;
@@ -438,8 +432,6 @@ namespace Bliss.Features.Esp
             var pos = Overlay2D.Center + dir * ring;
             Overlay2D.Arrow(pos, dir, _cfg.ArrowSize, s.Visible ? _cfg.ArrowVisible : _cfg.ArrowHidden);
         }
-
-        // Menu
 
         private static readonly string[] StyleNames = { "Modern", "Classic" };
         private static readonly string[] KindNames = { "PMCs", "Scavs", "Bosses", "Raiders", "Cultists", "Players" };

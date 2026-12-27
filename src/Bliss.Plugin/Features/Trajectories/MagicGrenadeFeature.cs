@@ -51,8 +51,6 @@ namespace Bliss.Features.Trajectories
         private const float MaxSpeed = 60f;
         private const float AngleStep = 3f;
 
-        // Setup
-
         public override void Init()
         {
             Hooks.Enable(new ThrowPatch());
@@ -366,7 +364,7 @@ namespace Bliss.Features.Trajectories
             catch (Exception ex) { Log.ErrorOnce("magicgrenade.throw", ex); return false; }
         }
 
-        // Tracking in flight
+        // Tracking
 
         private sealed class Guided
         {
@@ -421,7 +419,7 @@ namespace Bliss.Features.Trajectories
                 if (rb == null || rb.isKinematic) continue;
 
                 Vector3 pos = rb.position, vel = rb.linearVelocity;
-                float drag = rb.linearDamping;
+                float drag = Engine.Drag(rb);
                 float rem = gd.Arrive - now;
                 Vector3 aim = AimPoint(gd.Target, Mathf.Max(0f, rem));
                 Vector3 off = aim - pos;
@@ -566,8 +564,6 @@ namespace Bliss.Features.Trajectories
         {
             if (_cfg.Enabled) into.Add("magic grenade");
         }
-
-        // Menu
 
         private static readonly string[] KindNames = { "PMCs", "Scavs", "Bosses", "Raiders", "Cultists", "Players" };
 

@@ -186,7 +186,7 @@ namespace Bliss.Features.Loot
             _all.Add(s);
         }
 
-        // Valuing it
+        // Loot value
 
         private readonly List<Line> _found = new List<Line>(16);
         private readonly HashSet<Item> _skip = new HashSet<Item>();
@@ -304,8 +304,6 @@ namespace Bliss.Features.Loot
             _found.Add(new Line { Item = it, Value = v });
         }
 
-        // Drawing
-
         public override void Draw2D()
         {
             if (!_cfg.Enabled || !GameState.InRaid || _all.Count == 0) return;
@@ -372,8 +370,6 @@ namespace Bliss.Features.Loot
             }
             return s.Obj.transform.position + Vector3.up * 0.15f;
         }
-
-        // Menu
 
         public override void DrawMenu(Ui ui)
         {

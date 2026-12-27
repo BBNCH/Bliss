@@ -321,8 +321,6 @@ namespace Bliss.Features.Movement
             catch (Exception ex) { Log.ErrorOnce("movement.teleport", ex); }
         }
 
-        // Frame
-
         private Player _player;
         private Inventory _carried;
         private int _weightState = -1;
@@ -405,8 +403,6 @@ namespace Bliss.Features.Movement
             if (_cfg.NoFallDamage) into.Add("no fall damage");
             if (_cfg.SilentSteps) into.Add("silent steps");
         }
-
-        // Menu
 
         public override void DrawMenu(Ui ui)
         {

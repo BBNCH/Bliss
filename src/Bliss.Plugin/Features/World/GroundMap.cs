@@ -81,6 +81,7 @@ namespace Bliss.Features.World
         private int _head, _tail;
 
         private Texture2DArray _heights, _flat;
+        private Texture2D _heightPage, _flatPage;
         private Vector3 _cam;
         private bool _started, _noNav, _topOld;
         private float _navNext, _topNext;
@@ -102,6 +103,8 @@ namespace Bliss.Features.World
                 { name = "Bliss.Floors", wrapMode = TextureWrapMode.Repeat, filterMode = FilterMode.Bilinear, hideFlags = HideFlags.DontSave };
             _flat = new Texture2DArray(N, N, 3, TextureFormat.R8, false, true)
                 { name = "Bliss.FloorsFlat", wrapMode = TextureWrapMode.Repeat, filterMode = FilterMode.Point, hideFlags = HideFlags.DontSave };
+            _heightPage = new Texture2D(N, N, TextureFormat.RGBA64, false, true) { name = "Bliss.FloorsPage", hideFlags = HideFlags.DontSave };
+            _flatPage = new Texture2D(N, N, TextureFormat.R8, false, true) { name = "Bliss.FloorsFlatPage", hideFlags = HideFlags.DontSave };
             Order();
         }
 
@@ -113,7 +116,10 @@ namespace Bliss.Features.World
             if (_hits.IsCreated) _hits.Dispose();
             if (_heights != null) UnityEngine.Object.DestroyImmediate(_heights);
             if (_flat != null) UnityEngine.Object.DestroyImmediate(_flat);
+            if (_heightPage != null) UnityEngine.Object.DestroyImmediate(_heightPage);
+            if (_flatPage != null) UnityEngine.Object.DestroyImmediate(_flatPage);
             _heights = _flat = null;
+            _heightPage = _flatPage = null;
         }
 
         private static void Order()
@@ -134,8 +140,6 @@ namespace Bliss.Features.World
             _orderZ = oz;
             _orderX = ox;
         }
-
-        // Frame
 
         public void Tick(Vector3 cam, float time, float dt)
         {
@@ -443,14 +447,19 @@ namespace Bliss.Features.World
                 if (!l.Dirty) continue;
                 l.Dirty = false;
                 any = true;
-                _heights.Pixels(l.Height, i);
-                _flat.Pixels(l.Flat, i);
+                Send(l.Height, _heightPage, _heights, i);
+                Send(l.Flat, _flatPage, _flat, i);
             }
             if (!any) return;
             _sinceUpload = 0;
             _topOld = true;
-            _heights.Apply(false, false);
-            _flat.Apply(false, false);
+        }
+
+        private static void Send<T>(T[] data, Texture2D page, Texture2DArray to, int level) where T : unmanaged
+        {
+            page.Pixels(data);
+            page.Apply(false, false);
+            Graphics.CopyTexture(page, 0, to, level);
         }
 
         private void FindTop(float time)

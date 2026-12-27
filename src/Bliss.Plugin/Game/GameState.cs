@@ -270,7 +270,6 @@ namespace Bliss.Game
 
         private static readonly List<AirdropSynchronizableObject> _airdrops = new List<AirdropSynchronizableObject>(4);
 
-        // Crates dropped this raid
         public static List<AirdropSynchronizableObject> Airdrops()
         {
             _airdrops.Clear();

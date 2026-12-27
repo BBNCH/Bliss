@@ -1,3 +1,4 @@
+using Bliss.Core;
 using UnityEngine;
 
 namespace Bliss.Render
@@ -101,8 +102,7 @@ namespace Bliss.Render
             try
             {
                 var lens = _sight.LensRenderer;
-                if (lens == null || !lens.enabled) return false;
-                Bounds b = lens.localBounds;
+                if (lens == null || !lens.enabled || !Bridge.Box(lens, out Bounds b)) return false;
                 Matrix4x4 m = lens.transform.localToWorldMatrix;
                 Vector3 mn = b.min, mx = b.max;
                 int k = 0;

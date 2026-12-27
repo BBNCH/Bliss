@@ -28,8 +28,6 @@ namespace Bliss.Features.Aim
             public bool Straight;
         }
 
-        // Setup
-
         private static bool _installed;
         private static int _hitMask;
         private static float _ddc = -1f;
@@ -44,7 +42,6 @@ namespace Bliss.Features.Aim
 
         public static int HitMask => _hitMask != 0 ? _hitMask : _hitMask = BallisticsCalculatorConstants.HitMask.value;
 
-        // Fired by you
         public static bool Mine(Shot s) => GameState.Local is Player me && s.PlayerRaidId == me.RaidId;
 
         private static float Ddc
@@ -261,7 +258,7 @@ namespace Bliss.Features.Aim
             return true;
         }
 
-        // Through walls
+        // Walls
 
         public struct Wall
         {
@@ -387,7 +384,7 @@ namespace Bliss.Features.Aim
 
         private static bool Mine(Collider c, Transform me) => me != null && c.transform.IsChildOf(me);
 
-        // Silent aim shots
+        // Silent aim
 
         private static readonly HashSet<int> _marked = new HashSet<int>();
         private static readonly Queue<int> _markOrder = new Queue<int>();

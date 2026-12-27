@@ -45,8 +45,6 @@ namespace Bliss.Features.Movement
             if (_cfg.Enabled) into.Add(Active ? "lag switch (on)" : "lag switch");
         }
 
-        // Setup
-
         public override void Init()
         {
             OwnBody.Init();
@@ -78,8 +76,6 @@ namespace Bliss.Features.Movement
                 if (Active && command == ECommand.Jump && Me(__instance._controller)) command = ECommand.None;
             }
         }
-
-        // Frame
 
         private static bool Allowed =>
             _cfg.Enabled && GameState.InRaid && GameState.CombatAllowed && !FreeCamFeature.Active;
@@ -123,8 +119,6 @@ namespace Bliss.Features.Movement
             Walk();
             if (_bodyShown) OwnBody.Keep();
         }
-
-        // Start and stop
 
         private void Start(Player me)
         {
@@ -255,8 +249,6 @@ namespace Bliss.Features.Movement
             catch (Exception ex) { Log.ErrorOnce("lagswitch.place", ex); }
         }
 
-        // Label
-
         public override void Draw2D()
         {
             if (!_cfg.Enabled || !_cfg.Label || !GameState.InRaid || GameCamera.Current == null) return;
@@ -273,8 +265,6 @@ namespace Bliss.Features.Movement
             }
             catch (Exception ex) { Log.ErrorOnce("lagswitch.draw", ex); }
         }
-
-        // Menu
 
         private static readonly string[] ModeNames = { "Hold", "Toggle" };
 

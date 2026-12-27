@@ -129,7 +129,7 @@ namespace Bliss.Features.PlayerCheats
             }
         }
 
-        // Keys and keycards
+        // Keys
 
         private sealed class KeyPatch : ModulePatch
         {
@@ -165,8 +165,6 @@ namespace Bliss.Features.PlayerCheats
             }
         }
 
-        // Repair
-
         private static void Repair()
         {
             if (!Allowed) { MenuSystem.Toast("Not in a raid (or other players present)"); return; }
@@ -199,8 +197,6 @@ namespace Bliss.Features.PlayerCheats
             if (item is CompoundItem c)
                 foreach (var slot in c.AllSlots) RepairIn(slot?.ContainedItem, seen, ref count, depth + 1);
         }
-
-        // Frame and menu
 
         public override void Update()
         {

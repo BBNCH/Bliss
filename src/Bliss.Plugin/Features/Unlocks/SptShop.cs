@@ -72,8 +72,6 @@ namespace Bliss.Features.Unlocks
             }
         }
 
-        // Requests
-
         private static async Task<JToken> Ask(string path, JObject body = null)
         {
             if (!path.StartsWith("/v2/shop", StringComparison.Ordinal))
