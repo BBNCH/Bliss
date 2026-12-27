@@ -76,7 +76,8 @@ namespace Bliss.Game
 
         public static bool HumansPresent { get; private set; }
 
-        public static bool CombatAllowed => !Panic && !HumansPresent;
+        // Other players in the raid no longer disable features; only the panic key does.
+        public static bool CombatAllowed => !Panic;
 
         public static bool Panic;
 
